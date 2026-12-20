@@ -24,6 +24,7 @@ function validate(value) {
   if (typeof value.grokEnabled !== 'boolean') fail('PREFERENCES_INVALID', 'Grok 开关值无效。');
   if (value.githubEnabled !== undefined && typeof value.githubEnabled !== 'boolean') fail('PREFERENCES_INVALID', 'GitHub 开关值无效。');
   if (value.githubReadEnabled !== undefined && typeof value.githubReadEnabled !== 'boolean') fail('PREFERENCES_INVALID', 'GitHub 读取开关值无效。');
+  if (value.deferStartupEnabled !== undefined && typeof value.deferStartupEnabled !== 'boolean') fail('PREFERENCES_INVALID', '延迟启动开关值无效。');
   if (!Array.isArray(value.sourceOrder) || value.sourceOrder.length !== SOURCES.length
     || new Set(value.sourceOrder).size !== SOURCES.length
     || value.sourceOrder.some(source => !SOURCES.includes(source))) {
@@ -39,6 +40,7 @@ function validate(value) {
     githubEnabled: value.githubEnabled ?? true,
     githubReadEnabled: value.githubReadEnabled ?? false,
     sidebarShortcutEnabled: value.sidebarShortcutEnabled === true,
+    ...(value.deferStartupEnabled === undefined ? {} : { deferStartupEnabled: value.deferStartupEnabled }),
     sourceOrder: [...value.sourceOrder],
     sourceEnabled: Object.fromEntries(SOURCES.map(source => [source, value.sourceEnabled[source]])),
   };
@@ -86,6 +88,9 @@ export function createPrivatePreferences({ path, fault }) {
       if (Object.hasOwn(value, 'sidebarShortcutEnabled') && typeof value.sidebarShortcutEnabled !== 'boolean') {
         fail('PREFERENCES_INVALID', '侧栏开关值无效。');
       }
+      if (Object.hasOwn(value, 'deferStartupEnabled') && typeof value.deferStartupEnabled !== 'boolean') {
+        fail('PREFERENCES_INVALID', '延迟启动开关值无效。');
+      }
       const lockPath = path + '.dsh-grok-search.lock';
       let lock, stage, stageIdentity, published = false;
       try {
@@ -101,6 +106,7 @@ export function createPrivatePreferences({ path, fault }) {
           githubEnabled: Object.hasOwn(value, 'githubEnabled') ? value.githubEnabled : before.value.githubEnabled,
           githubReadEnabled: Object.hasOwn(value, 'githubReadEnabled') ? value.githubReadEnabled : before.value.githubReadEnabled,
           sidebarShortcutEnabled: Object.hasOwn(value, 'sidebarShortcutEnabled') ? value.sidebarShortcutEnabled : before.value.sidebarShortcutEnabled,
+          deferStartupEnabled: Object.hasOwn(value, 'deferStartupEnabled') ? value.deferStartupEnabled : before.value.deferStartupEnabled,
         });
         const searchChanged = searchIdentity(next, before.searchGeneration) !== searchIdentity(before.value, before.searchGeneration);
         verify?.(before.value, next, searchChanged);

@@ -71,7 +71,7 @@ const jsonDetails = value => {
   } catch { return {}; }
 };
 
-export function createSettingsGateway({ Service, RemoteError, configPath = '' } = {}) {
+export function createSettingsGateway({ Service, RemoteError, configPath = '', deferStartup = false } = {}) {
   if (typeof Service !== 'function' || typeof RemoteError !== 'function') {
     throw new TypeError('Real host Service and RemoteError constructors are required.');
   }
@@ -87,6 +87,7 @@ class GrokSearchSettingsGateway extends Service {
     this.preferenceStore = createPrivatePreferences({
       path: join(this.profileContext.dir, 'grok-search', 'preferences.json'),
     });
+    this.deferStartupDefault = deferStartup === true;
     this.disposed = false;
     this.diagnostics = new Map();
     this.cancelledDiagnostics = new Map();
@@ -545,9 +546,13 @@ class GrokSearchSettingsGateway extends Service {
 
   async preferences() {
     this._owner();
-    // DSH-only switches, including the sidebar shortcut, live here.
+    // DSH-only switches, including the sidebar shortcut and deferred startup, live here.
     // Source order and on/off are the shared config's source_providers/*_enabled.
-    return this.preferenceStore.snapshot();
+    const snapshot = this.preferenceStore.snapshot();
+    if (this.deferStartupDefault && typeof snapshot.value.deferStartupEnabled !== 'boolean') {
+      return { ...snapshot, value: { ...snapshot.value, deferStartupEnabled: true } };
+    }
+    return snapshot;
   }
 
   _privateView() {
@@ -736,5 +741,7 @@ export async function apply(ctx, configuration = {}) {
   // Missing peers fail only this optional gateway; never replace the host tracker.
   const { Service } = await import('@deepseek-ai/cordis');
   const { RemoteError } = await import('@deepseek-ai/dsh-typert-protocol');
-  await ctx.plugin(createSettingsGateway({ Service, RemoteError, configPath: configuration.configPath }));
+  await ctx.plugin(createSettingsGateway({
+    Service, RemoteError, configPath: configuration.configPath, deferStartup: configuration.deferStartup === true,
+  }));
 }

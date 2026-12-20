@@ -152,7 +152,7 @@ test('the legacy settings descriptor export shares the pure static contract', ()
   for (const row of legacy.filter(row => ['preferences', 'savePreferences'].includes(row.method))) {
     for (const codec of [row.result, ...row.parameters.map(parameter => parameter.codec)]) {
       const value = codec.jsonSchema.properties.value;
-      assert.deepEqual(value.properties, { sidebarShortcutEnabled: { type: 'boolean' } });
+      assert.deepEqual(value.properties, { sidebarShortcutEnabled: { type: 'boolean' }, deferStartupEnabled: { type: 'boolean' } });
       delete value.properties;
     }
   }
@@ -875,6 +875,25 @@ test('provider diagnosis pairs revision and effective identity in one read at ea
   const reads = observeConfigReads(gateway);
   assert.equal((await gateway.diagnoseProvider({ provider: 'tavily' })).status, 'ok');
   assert.deepEqual(reads, { paired: 2, snapshot: 0, effective: 0 });
+});
+
+test('deferred startup config default is exposed as the switch state and a saved preference overrides it', async () => {
+  const GatewayDefaultOn = createSettingsGateway({ Service: TestService, RemoteError: TestRemoteError, deferStartup: true });
+  const gateway = new GatewayDefaultOn({
+    profileContext: { dir: mkdtempSync(join(tmpdir(), 'dsh-settings-defer-')) },
+    get: name => name === 'grokSearchConnectionSecurity' ? {
+      requireOwner() {}, requireSecret() {}, capabilities: () => ({ secretsAllowed: true, transport: 'loopback', reason: null }),
+    } : null,
+    provide: () => {}, effect: () => {},
+  });
+  const initial = await gateway.preferences();
+  assert.equal(initial.value.deferStartupEnabled, true);
+  const saved = await gateway.savePreferences({
+    expectedRevision: initial.revision, value: { ...initial.value, deferStartupEnabled: false },
+  });
+  assert.equal(saved.value.deferStartupEnabled, false);
+  assert.deepEqual(await gateway.preferences(), saved);
+  assert.equal(Object.hasOwn(gateway.preferenceStore.snapshot().value, 'deferStartupEnabled'), true);
 });
 
 test('sidebar-only saves preserve provider and legacy diagnoses without touching GitHub or shared configuration', async () => {

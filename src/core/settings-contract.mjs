@@ -202,7 +202,7 @@ const testSearchSchema = {
 };
 const preferenceValueSchema = {
   type: 'object',
-  properties: { sidebarShortcutEnabled: { type: 'boolean' } },
+  properties: { sidebarShortcutEnabled: { type: 'boolean' }, deferStartupEnabled: { type: 'boolean' } },
   additionalProperties: true,
 };
 const preferencesSchema = {

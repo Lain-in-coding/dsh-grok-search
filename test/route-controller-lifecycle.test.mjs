@@ -99,7 +99,7 @@ if (process.argv.includes('--sidebar-browser')) test('Chromium: the mounted intr
     assert.equal(await toggle.isEnabled(), true);
     assert.equal(await status.textContent(), '');
     assert.equal(await retry.isVisible(), false);
-    assert.equal(await page.locator('.shortcut-feedback').evaluate(node => node.getBoundingClientRect().height), 0);
+    assert.equal(await page.locator('#shortcutSetting .shortcut-feedback').evaluate(node => node.getBoundingClientRect().height), 0);
     await page.locator('.intro-github').focus();
     await page.keyboard.press('Tab');
     assert.equal(await toggle.evaluate(node => node.matches(':focus-visible')), true);
@@ -152,6 +152,103 @@ if (process.argv.includes('--sidebar-browser')) test('Chromium: the mounted intr
     });
     assert.equal(subscriptions, 0);
     assert.equal(await toggle.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
+if (process.argv.includes('--sidebar-browser')) test('Chromium: the mounted startup switch follows only confirmed preference state', async () => {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 960, height: 840 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const asset = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+    const modules = new Map(['ui/route-controller.mjs', 'ui/route-form.mjs', 'core/source-chain.mjs']
+      .map(path => [`/${path}`, asset(path)]));
+    await page.route('**/*', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div><div id="layer"></div>' });
+      if (modules.has(path)) return route.fulfill({ contentType: 'text/javascript', body: modules.get(path) });
+      return route.abort();
+    });
+    await page.goto('http://127.0.0.1/');
+    await page.evaluate(async ({ card, layer, css }) => {
+      const { createRouteController } = await import('/ui/route-controller.mjs');
+      const { createSourceChain } = await import('/core/source-chain.mjs');
+      const shadow = (id, markup, name) => {
+        const host = document.getElementById(id).attachShadow({ mode: 'open' });
+        host.innerHTML = `<style>${css}</style><div class="dsg-surface ${name}">${markup}</div>`;
+        return host.querySelector('div');
+      };
+      const root = shadow('root', card, 'dsg-root'), overlay = shadow('layer', layer, 'dsg-layer');
+      const subscribers = new Set(), actions = [];
+      const initial = { revision: 'initial', value: { grokEnabled: true, githubReadEnabled: false,
+        sidebarShortcutEnabled: false, deferStartupEnabled: false } };
+      let sidebar = { ready: true, available: true, enabled: false, saving: false, error: null, preferences: initial };
+      let startup = { ready: true, available: true, enabled: false, saving: false, error: null, preferences: initial };
+      const publish = (key, changes) => {
+        const next = { ...(key === 'startup' ? startup : sidebar), ...changes };
+        if (key === 'startup') startup = next; else sidebar = next;
+        subscribers.forEach(render => render());
+      };
+      const confirm = (key, enabled, revision) => publish(key, { ready: true, available: true, enabled, saving: false,
+        error: null, preferences: { revision, value: { ...initial.value,
+          [key === 'startup' ? 'deferStartupEnabled' : 'sidebarShortcutEnabled']: enabled } } });
+      const manager = {
+        getSnapshot: key => key === 'startup' ? startup : sidebar,
+        subscribe(render) { subscribers.add(render); return () => subscribers.delete(render); },
+        toggle(key) { actions.push(`toggle:${key}`); publish(key, { saving: true }); },
+        retry(key) { actions.push(`retry:${key}`); publish(key, { saving: true, error: null }); },
+      };
+      const controller = createRouteController({
+        root, layer: overlay, sidebar: manager, sourceChain: createSourceChain(),
+        logos: new Proxy({}, { get: () => 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+        createSearchLogView: () => null, createQuotaView: () => null,
+        remote: {
+          snapshot: async () => ({ config: { path: '/config.toml', revision: 'file', fields: { grok_api_key: { configured: true } } },
+            control: { phase: 'required', available: true }, program: { phase: 'ready' }, capabilities: { secretsAllowed: true } }),
+          preferences: async () => initial, cancelDiagnosis: async () => {},
+        },
+      });
+      window.fixture = { publish, confirm, actions, subscribers, controller };
+    }, { card: asset('ui/route-card.html'), layer: asset('ui/route-layer.html'), css: asset('ui/route.css') });
+    const toggle = page.getByRole('switch', { name: '延迟初始化（重启生效）', exact: true });
+    const status = page.locator('#startupDeferFeedback'), retry = page.locator('#startupRetry');
+    const publish = (key, changes) => page.evaluate(([name, patch]) => window.fixture.publish(name, patch), [key, changes]);
+    const confirm = (key, enabled, revision) => page.evaluate(args => window.fixture.confirm(...args), [key, enabled, revision]);
+    const actions = () => page.evaluate(() => window.fixture.actions);
+    assert.equal(await toggle.isVisible(), true);
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+    assert.equal(await toggle.getAttribute('aria-disabled'), 'false');
+    await toggle.press('Space');
+    await confirm('startup', false, 'initial');
+    assert.deepEqual(await actions(), ['toggle:startup']);
+    assert.equal(await status.textContent(), '');
+    await toggle.press('Enter');
+    await publish('startup', { saving: true });
+    assert.match(await status.textContent(), /正在保存启动设置/);
+    await publish('startup', { saving: false, error: 'save' });
+    assert.match(await status.textContent(), /已关闭/);
+    assert.equal(await retry.textContent(), '重新保存');
+    await retry.press('Space');
+    assert.deepEqual(await actions(), ['toggle:startup', 'toggle:startup', 'retry:startup']);
+    await confirm('startup', true, 'startup-on');
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    assert.equal(await status.textContent(), '');
+    assert.equal(await retry.isVisible(), false);
+    await page.setViewportSize({ width: 390, height: 840 });
+    assert.ok(await page.locator('#startupSetting').evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.right <= innerWidth && rect.left >= 0 && node.scrollWidth <= node.clientWidth;
+    }));
+    const subscriptions = await page.evaluate(() => {
+      const fixture = window.fixture, late = [...fixture.subscribers][0];
+      fixture.controller.dispose();
+      late();
+      return fixture.subscribers.size;
+    });
+    assert.equal(subscriptions, 0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
@@ -1695,7 +1792,7 @@ test('a sidebar-only read keeps the pending diagnosis and the open draft in thei
     listen() {}, listeners: new Set(), active: () => null,
     sidebar: { getSnapshot: () => snapshot, subscribe(callback) { render = callback; return () => {}; } },
   });
-  vm.runInContext(section('function bindSidebar()', 'function init()'), context);
+  vm.runInContext(section('function bindPreferenceSwitch(', 'function init()'), context);
   context.bindSidebar();
   const normalRead = context.remote.preferences;
   context.remote.preferences = () => new Promise(resolve => { finishRead = resolve; });

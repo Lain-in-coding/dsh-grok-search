@@ -150,6 +150,29 @@ test('sidebar changes use full-file CAS and legacy requests preserve both newer 
   assert.deepEqual(reopened.save(disabled.revision, disabled.value), disabled);
 });
 
+test('deferred startup preference is optional, validated, preserved and excluded from diagnostic identity', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'dsh-pref-')), 'preferences.json');
+  const store = createPrivatePreferences({ path });
+  const initial = store.snapshot();
+  assert.equal(Object.hasOwn(initial.value, 'deferStartupEnabled'), false);
+  const identity = store.diagnosisSnapshot().identity;
+  const enabled = store.save(initial.revision, { ...initial.value, deferStartupEnabled: true });
+  assert.equal(enabled.value.deferStartupEnabled, true);
+  assert.equal(store.diagnosisSnapshot().identity, identity);
+  const { deferStartupEnabled, ...legacy } = enabled.value;
+  const preserved = store.save(enabled.revision, { ...legacy, grokEnabled: false });
+  assert.equal(preserved.value.deferStartupEnabled, true);
+  assert.equal(preserved.value.grokEnabled, false);
+  const disabled = store.save(preserved.revision, { ...preserved.value, deferStartupEnabled: false });
+  assert.equal(disabled.value.deferStartupEnabled, false);
+  for (const invalid of [null, 'true', 1, undefined]) {
+    assert.throws(() => store.save(disabled.revision, { ...disabled.value, deferStartupEnabled: invalid }),
+      { code: 'PREFERENCES_INVALID' });
+  }
+  writeFileSync(path, JSON.stringify({ ...legacy, deferStartupEnabled: 'true' }));
+  assert.throws(store.snapshot, { code: 'PREFERENCES_INVALID' });
+});
+
 test('an older preference writer cannot reactivate a disabled GitHub diagnosis on a sidebar-only edit', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'dsh-pref-')), 'preferences.json');
   const store = createPrivatePreferences({ path });

@@ -72,15 +72,17 @@ a{color:inherit}
 .intro-topline{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
 .intro-title{display:flex;align-items:center;gap:7px;margin:0 0 4px;font-size:15px;line-height:22px;font-weight:600;letter-spacing:.01em}
 .intro-topline:has(.shortcut-setting:not([hidden])) .intro-title{padding-top:3px}
+.intro-settings{min-width:0;max-width:100%;margin-inline-start:auto;display:flex;flex-direction:column;align-items:flex-end;gap:1px}
 .shortcut-setting{min-width:0;max-width:100%;margin-inline-start:auto;display:flex;flex-direction:column;align-items:flex-end}
+.intro-settings .shortcut-setting{margin-inline-start:0}
 .shortcut-setting-control{display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px;cursor:pointer}
 .shortcut-feedback{display:flex;align-items:center;justify-content:flex-end;gap:6px;max-width:min(34ch,100%)}
 .shortcut-feedback p{margin:0;font-size:12px;line-height:1.45;color:var(--text-3);text-align:right;overflow-wrap:anywhere}
 .shortcut-setting[data-error=true] .shortcut-feedback p{color:var(--err-text)}
-#sidebarShortcutSwitch[aria-checked=false]{background:#949ba7;box-shadow:inset 0 0 0 1px #818997}
-[data-theme=dark] #sidebarShortcutSwitch[aria-checked=false]{background:#565f6e;box-shadow:inset 0 0 0 1px #828c9c}
-#sidebarShortcutSwitch[aria-disabled=true]{opacity:.58;cursor:not-allowed;filter:none}
-#sidebarShortcutSwitch[aria-busy=true]{cursor:progress}
+.shortcut-setting .switch[aria-checked=false]{background:#949ba7;box-shadow:inset 0 0 0 1px #818997}
+[data-theme=dark] .shortcut-setting .switch[aria-checked=false]{background:#565f6e;box-shadow:inset 0 0 0 1px #828c9c}
+.shortcut-setting .switch[aria-disabled=true]{opacity:.58;cursor:not-allowed;filter:none}
+.shortcut-setting .switch[aria-busy=true]{cursor:progress}
 .shortcut-setting[data-pending=true] .shortcut-feedback p::before{content:"";display:inline-block;width:10px;height:10px;margin-inline-end:6px;vertical-align:-1px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:shortcut-spin .7s linear infinite}
 @keyframes shortcut-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.shortcut-setting[data-pending=true] .shortcut-feedback p::before{animation:none}}

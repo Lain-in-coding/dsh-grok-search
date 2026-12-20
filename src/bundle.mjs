@@ -588,7 +588,9 @@ export function apply(ctx, configuration, { load = loadModule,
         }
         const module = await load('settings');
         if (destroyed || settingsAttempt !== attempt) return;
-        attempt.fiber = ctx.plugin(module, { configPath: configuration.configPath });
+        attempt.fiber = ctx.plugin(module, {
+          configPath: configuration.configPath, deferStartup: configuration.deferStartup === true,
+        });
         await attempt.fiber;
         if (destroyed || settingsAttempt !== attempt) {
           await attempt.fiber.dispose();
@@ -978,8 +980,17 @@ export function apply(ctx, configuration, { load = loadModule,
   }).catch(backgroundError));
   scheduleInitialStartup();
 
+  function preferDeferredStartup() {
+    try {
+      const snapshot = preferences().snapshot();
+      const preferred = snapshot?.value?.deferStartupEnabled;
+      if (typeof preferred === 'boolean') return preferred;
+    } catch (error) { backgroundError(error); }
+    return configuration.deferStartup === true;
+  }
+
   function scheduleInitialStartup() {
-    if (configuration.deferStartup !== true) { initializeStartup(coordinator.captureEpoch()); return; }
+    if (!preferDeferredStartup()) { initializeStartup(coordinator.captureEpoch()); return; }
     const delayMs = typeof configuration.startupDeferMs === 'number' && Number.isFinite(configuration.startupDeferMs)
       ? Math.min(60_000, Math.max(0, configuration.startupDeferMs)) : 4000;
     // Let plugin application return before the synchronous control-record scan starts.

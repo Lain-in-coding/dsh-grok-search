@@ -214,6 +214,34 @@ test('sidebar owns both registrations even when a host slot watcher has no dispo
   assert.equal(removed.filter(name => name === 'main').length, 2);
 });
 
+test('startup preference toggle shares the preferences owner and isolates save errors', async () => {
+  let saved, fail = false;
+  let current = { revision: 'a', value: { sidebarShortcutEnabled: false, deferStartupEnabled: false } };
+  const manager = createSidebarShortcut({ supported: () => true, warn() {}, mount: () => () => {} });
+  manager.bind({
+    preferences: async () => current,
+    savePreferences(request) {
+      if (fail) throw Error('offline');
+      saved = request;
+      current = { revision: request.value.deferStartupEnabled ? 'b' : 'c', value: request.value };
+      return current;
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(manager.getSnapshot('startup').enabled, false);
+  await manager.toggle('startup');
+  assert.deepEqual(saved, { expectedRevision: 'a', value: { sidebarShortcutEnabled: false, deferStartupEnabled: true } });
+  assert.equal(manager.getSnapshot('startup').enabled, true);
+  assert.equal(manager.getSnapshot('sidebar').enabled, false);
+  assert.equal(manager.getSnapshot('sidebar').error, null);
+  fail = true;
+  await manager.toggle('startup');
+  assert.equal(manager.getSnapshot('startup').error, 'save');
+  assert.equal(manager.getSnapshot('sidebar').error, null);
+  assert.equal(manager.getSnapshot('startup').enabled, true);
+  manager.dispose();
+});
+
 test('failed sidebar save preserves the confirmed value; an explicit retry merges the newly read search fields', async () => {
   let fail = true, saved, installed = 0;
   let current = { revision: 'a', value: { sidebarShortcutEnabled: false, grokEnabled: true } };

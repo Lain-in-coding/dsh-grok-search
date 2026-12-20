@@ -1,9 +1,14 @@
 // One owner per client connection, shared by the ordinary and shortcut settings pages.
+const PREFERENCE_KEYS = Object.freeze({ sidebar: 'sidebarShortcutEnabled', startup: 'deferStartupEnabled' });
+
 export function createSidebarShortcut({ supported, mount, warn }) {
   const listeners = new Set();
-  let binding, transport = true, preferences = null, removeSlots = null, retryTarget = null;
-  let stopped = false, ready = false, saving = false, error = null, available = false;
-  const enabled = () => preferences?.value?.sidebarShortcutEnabled === true;
+  let binding, transport = true, preferences = null, removeSlots = null;
+  let stopped = false, ready = false, savingTarget = null, readError = false, available = false, startupAvailable = false;
+  const retryTargets = { sidebar: null, startup: null };
+  const saveErrors = { sidebar: false, startup: false };
+  const keyOf = key => key === 'startup' ? 'startup' : 'sidebar';
+  const enabled = key => preferences?.value?.[PREFERENCE_KEYS[key]] === true;
   const notify = () => { for (const fn of listeners) { try { fn(); } catch { warn(); } } };
   const hide = () => {
     const remove = removeSlots;
@@ -13,7 +18,8 @@ export function createSidebarShortcut({ supported, mount, warn }) {
   const reconcile = () => {
     const declared = supported();
     if (!declared) warn();
-    if (!enabled()) {
+    startupAvailable = true;
+    if (!enabled('sidebar')) {
       hide();
       available = declared;
     } else if (!removeSlots) {
@@ -35,12 +41,20 @@ export function createSidebarShortcut({ supported, mount, warn }) {
     }
     preferences = result;
     ready = true;
-    if (error === 'read') error = null;
+    readError = false;
     reconcile();
   }
   function resetView() {
-    preferences = retryTarget = error = null;
-    ready = saving = available = false;
+    preferences = null;
+    for (const key of ['sidebar', 'startup']) {
+      retryTargets[key] = null;
+      saveErrors[key] = false;
+    }
+    ready = false;
+    savingTarget = null;
+    readError = false;
+    available = false;
+    startupAvailable = false;
     hide();
     notify();
   }
@@ -59,8 +73,8 @@ export function createSidebarShortcut({ supported, mount, warn }) {
         } catch (cause) {
           if (current()) {
             ready = false;
-            error = 'read';
-            retryTarget = null;
+            readError = true;
+            retryTargets.sidebar = retryTargets.startup = null;
             notify();
           }
           throw cause;
@@ -92,6 +106,7 @@ export function createSidebarShortcut({ supported, mount, warn }) {
     if (!stopped) {
       binding = owner;
       available = supported();
+      startupAvailable = true;
       void refresh();
     }
     return { remote: observed, dispose: () => { if (binding === owner) { binding = null; resetView(); } } };
@@ -108,35 +123,51 @@ export function createSidebarShortcut({ supported, mount, warn }) {
     if (!binding || stopped || transport == null) return;
     try { await binding.remote.preferences(); } catch { /* Read errors are exposed on the switch. */ }
   }
-  async function save(target, reread = false) {
+  async function save(key, target, reread = false) {
     const owner = binding, turn = owner?.turn;
     const current = () => binding === owner && owner.turn === turn && !stopped;
-    if (!owner || stopped || saving || !available || (!ready && !reread)) return;
-    saving = true;
-    retryTarget = target;
-    error = null;
+    const usable = key === 'startup' ? startupAvailable : available;
+    if (!owner || stopped || savingTarget !== null || !usable || (!ready && !reread)) return;
+    savingTarget = key;
+    retryTargets[key] = target;
+    readError = false;
+    saveErrors[key] = false;
     notify();
     try {
       if (reread) await owner.remote.preferences();
       if (!current() || !ready) return;
-      if (enabled() !== target) {
+      if (enabled(key) !== target) {
+        const preferenceKey = PREFERENCE_KEYS[key];
         const result = await owner.remote.savePreferences({ expectedRevision: preferences.revision,
-          value: { ...preferences.value, sidebarShortcutEnabled: target } });
-        if (result.value?.sidebarShortcutEnabled !== target) throw new Error('Preference not applied');
+          value: { ...preferences.value, [preferenceKey]: target } });
+        if (result.value?.[preferenceKey] !== target) throw new Error('Preference not applied');
       }
-      if (current()) retryTarget = null;
+      if (current()) retryTargets[key] = null;
     } catch {
-      if (current() && error !== 'read') error = 'save';
+      if (current() && !readError) saveErrors[key] = true;
     } finally {
-      if (current()) { saving = false; notify(); }
+      if (current() && savingTarget === key) { savingTarget = null; notify(); }
     }
   }
   return {
     bind, refresh, setTransport,
-    getSnapshot: () => ({ enabled: enabled(), available, ready, saving, error, preferences }),
+    getSnapshot(key = 'sidebar') {
+      const normalized = keyOf(key);
+      return {
+        enabled: enabled(normalized),
+        available: normalized === 'startup' ? startupAvailable : available,
+        ready,
+        saving: savingTarget !== null,
+        error: readError ? 'read' : saveErrors[normalized] ? 'save' : null,
+        preferences,
+      };
+    },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    toggle: () => save(!enabled()),
-    retry: () => retryTarget === null ? refresh() : save(retryTarget, true),
+    toggle: (key = 'sidebar') => { const normalized = keyOf(key); return save(normalized, !enabled(normalized)); },
+    retry: (key = 'sidebar') => {
+      const normalized = keyOf(key);
+      return retryTargets[normalized] === null ? refresh() : save(normalized, retryTargets[normalized], true);
+    },
     dispose() { stopped = true; binding = null; resetView(); listeners.clear(); },
   };
 }

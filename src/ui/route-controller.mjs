@@ -183,7 +183,7 @@ const HUB_FIELDS = { extra: 'default_extra_sources', fallback: 'fallback_sources
   cache: 'cache_size', maxChars: 'response_max_chars' };
 const S = {
   loading: true, busy: false, testing: false, plugin: true,
-  config: null, prefs: null, sidebarPrefs: null, control: null, program: null, pluginInfo: null, capabilities: null, rpcError: null,
+  config: null, prefs: null, sidebarPrefs: null, startupPrefs: null, control: null, program: null, pluginInfo: null, capabilities: null, rpcError: null,
   cfgExists: false, readBanner: false, readDismissed: memory.readDismissed === true,
   prov: blankProv(), order: [...SUPP],
   hub: { extra: 3, fallback: 5, timeout: 60, cache: 256, maxChars: 45000, budget: 120, exeOverride: '', cfgOverride: '' },
@@ -554,6 +554,7 @@ async function savePreference(id, on) {
       const revision = S.prefs.revision;
       const value = { ...S.prefs.value, [key]: on };
       delete value.sidebarShortcutEnabled;
+      delete value.deferStartupEnabled;
       const saved = await remote.savePreferences({ expectedRevision: revision, value });
       const result = disposed ? saved : withSidebarRevision(saved);
       if (!disposed) {
@@ -584,11 +585,12 @@ async function savePreference(id, on) {
   }
 }
 function withSidebarRevision(prefs) {
-  const confirmed = S.sidebarPrefs;
+  const confirmed = S.sidebarPrefs ?? S.startupPrefs;
   if (!prefs?.value || !confirmed || confirmed.revision === prefs.revision) return prefs;
   const keys = new Set([...Object.keys(prefs.value), ...Object.keys(confirmed.value)]);
   for (const key of keys) {
-    if (key !== 'sidebarShortcutEnabled' && JSON.stringify(prefs.value[key]) !== JSON.stringify(confirmed.value[key])) return prefs;
+    if (key !== 'sidebarShortcutEnabled' && key !== 'deferStartupEnabled'
+      && JSON.stringify(prefs.value[key]) !== JSON.stringify(confirmed.value[key])) return prefs;
   }
   return confirmed;
 }
@@ -3491,25 +3493,28 @@ $('#bannerSlot').addEventListener('click', (e) => {
 });
 $('#nodeHub').addEventListener('click', (e) => openHub({ from: e.currentTarget }));
 
-function bindSidebar() {
-  if (!sidebar) return;
-  const setting = $('#shortcutSetting'), toggle = $('#sidebarShortcutSwitch');
-  const feedback = $('#sidebarShortcutFeedback'), retry = $('#shortcutRetry');
+function bindPreferenceSwitch({ key, setting, toggle, feedback, retry, labels }) {
+  if (!sidebar || !setting || !toggle || !feedback || !retry) return;
+  const field = key === 'startup' ? 'deferStartupEnabled' : 'sidebarShortcutEnabled';
   const canToggle = state => state.ready === true && state.available === true && !state.saving && !state.error;
   const canRetry = state => !state.saving && (state.error === 'read'
     || state.error === 'save' && state.available === true);
   function render() {
     if (disposed) return;
-    const state = sidebar.getSnapshot();
+    const state = sidebar.getSnapshot(key);
     const checked = state.enabled === true;
     const confirmed = state.preferences;
-    S.sidebarPrefs = state.ready && !state.error && confirmed?.value && typeof confirmed.revision === 'string'
-      && confirmed.revision && (confirmed.value.sidebarShortcutEnabled === true) === checked ? confirmed : null;
-    S.prefs = withSidebarRevision(S.prefs);
+    const confirmedPrefs = state.ready && !state.error && confirmed?.value && typeof confirmed.revision === 'string'
+      && confirmed.revision && (confirmed.value[field] === true) === checked ? confirmed : null;
+    if (key === 'startup') S.startupPrefs = confirmedPrefs;
+    else {
+      S.sidebarPrefs = confirmedPrefs;
+      S.prefs = withSidebarRevision(S.prefs);
+    }
     const pending = state.saving === true || (!state.ready && state.available === true && !state.error);
     const failed = !pending && (state.error === 'read' || state.error === 'save');
-    const message = pending ? (state.saving ? '正在保存侧栏设置…' : '正在读取侧栏设置…')
-      : failed ? (state.error === 'save' ? `保存未获确认，上次确认：${checked ? '显示' : '隐藏'}。` : '未能读取侧栏设置。') : '';
+    const message = pending ? (state.saving ? labels.saving : labels.reading)
+      : failed ? (state.error === 'save' ? labels.saveFailed(checked) : labels.readFailed) : '';
     setting.dataset.pending = String(pending);
     setting.dataset.error = String(failed);
     toggle.setAttribute('aria-checked', String(checked));
@@ -3522,14 +3527,32 @@ function bindSidebar() {
     retry.textContent = state.error === 'save' ? '重新保存' : '重新读取';
   }
   listen(toggle, 'click', () => {
-    if (!disposed && canToggle(sidebar.getSnapshot())) void sidebar.toggle();
+    if (!disposed && canToggle(sidebar.getSnapshot(key))) void sidebar.toggle(key);
   });
   listen(retry, 'click', () => {
-    if (!disposed && canRetry(sidebar.getSnapshot())) void sidebar.retry();
+    if (!disposed && canRetry(sidebar.getSnapshot(key))) void sidebar.retry(key);
   });
   listeners.add(sidebar.subscribe(render));
   render();
   setting.hidden = false;
+}
+
+function bindSidebar() {
+  bindPreferenceSwitch({
+    key: 'sidebar', setting: $('#shortcutSetting'), toggle: $('#sidebarShortcutSwitch'),
+    feedback: $('#sidebarShortcutFeedback'), retry: $('#shortcutRetry'),
+    labels: { saving: '正在保存侧栏设置…', reading: '正在读取侧栏设置…', readFailed: '未能读取侧栏设置。',
+      saveFailed: checked => `保存未获确认，上次确认：${checked ? '显示' : '隐藏'}。` },
+  });
+}
+
+function bindStartupSetting() {
+  bindPreferenceSwitch({
+    key: 'startup', setting: $('#startupSetting'), toggle: $('#startupDeferSwitch'),
+    feedback: $('#startupDeferFeedback'), retry: $('#startupRetry'),
+    labels: { saving: '正在保存启动设置…', reading: '正在读取启动设置…', readFailed: '未能读取启动设置。',
+      saveFailed: checked => `保存未获确认，上次确认：${checked ? '已开启' : '已关闭'}。` },
+  });
 }
 
 function init() {
@@ -3576,6 +3599,7 @@ function init() {
   buildRows(false);
   syncAll(true);
   bindSidebar();
+  bindStartupSetting();
   void refresh({ first: true }).then(() => {
     if (disposed) return;
     animateRows(!memory.mounted);

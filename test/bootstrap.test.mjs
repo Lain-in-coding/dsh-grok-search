@@ -2642,6 +2642,30 @@ test('deferStartup postpones the startup record scan until after plugin applicat
   }
 });
 
+test('deferred startup preference overrides the plugin configuration default in both directions', async () => {
+  const enabled = bootstrapFixture({
+    preferencesFactory: () => ({ snapshot: () => ({ value: { githubReadEnabled: false, deferStartupEnabled: true } }) }),
+  });
+  try {
+    enabled.start({ ...defaults, deferStartup: false, startupDeferMs: 30 });
+    assert.equal(enabled.storeReads(), 0);
+    await waitFor(() => enabled.coordinator().report().coreReady === true);
+    assert.ok(enabled.storeReads() >= 1);
+  } finally {
+    await enabled.ctx.dispose();
+  }
+  const disabled = bootstrapFixture({
+    preferencesFactory: () => ({ snapshot: () => ({ value: { githubReadEnabled: false, deferStartupEnabled: false } }) }),
+  });
+  try {
+    disabled.start({ ...defaults, deferStartup: true, startupDeferMs: 40 });
+    assert.ok(disabled.storeReads() >= 1, 'a saved off preference overrides the config default');
+    await disabled.settle();
+  } finally {
+    await disabled.ctx.dispose();
+  }
+});
+
 test('disposing a deferred startup cancels the pending initialization', async () => {
   const f = bootstrapFixture();
   f.start({ ...defaults, deferStartup: true, startupDeferMs: 50 });

@@ -13,14 +13,15 @@
         </div>
       </div>
       <div class="shortcut-setting" id="startupSetting" hidden>
-        <label class="shortcut-setting-control" for="startupDeferSwitch" title="开启后宿主先就绪，插件再在后台读取控制历史；下次启动 DSH 生效">
+        <label class="shortcut-setting-control" for="startupDeferSwitch" title="DSH 先打开页面，稍后再后台加载搜索；刚启动的几秒内搜索暂不可用，重启后生效">
           <span id="startupDeferLabel">延迟初始化（重启生效）</span>
-          <button type="button" class="switch" id="startupDeferSwitch" role="switch" aria-checked="false" aria-disabled="true" aria-labelledby="startupDeferLabel" aria-describedby="startupDeferFeedback"><i aria-hidden="true"></i></button>
+          <button type="button" class="switch" id="startupDeferSwitch" role="switch" aria-checked="false" aria-disabled="true" aria-labelledby="startupDeferLabel" aria-describedby="startupDeferFeedback startupDeferHint"><i aria-hidden="true"></i></button>
         </label>
         <div class="shortcut-feedback">
           <p id="startupDeferFeedback" role="status" aria-live="polite" aria-atomic="true"></p>
           <button type="button" class="btn btn-ghost btn-sm" id="startupRetry" hidden>重试</button>
         </div>
+        <p class="setting-hint" id="startupDeferHint">DSH 先打开页面，稍后再后台加载搜索；刚启动的几秒内搜索暂不可用，重启后生效。</p>
       </div>
     </div>
   </div>

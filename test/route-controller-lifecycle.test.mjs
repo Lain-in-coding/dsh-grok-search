@@ -221,6 +221,10 @@ if (process.argv.includes('--sidebar-browser')) test('Chromium: the mounted star
     assert.equal(await toggle.isVisible(), true);
     assert.equal(await toggle.getAttribute('aria-checked'), 'false');
     assert.equal(await toggle.getAttribute('aria-disabled'), 'false');
+    const hint = page.locator('#startupDeferHint');
+    assert.equal(await hint.isVisible(), true);
+    assert.match(await hint.textContent(), /先打开页面.*后台加载搜索.*暂不可用.*重启后生效/);
+    assert.equal(await toggle.getAttribute('aria-describedby'), 'startupDeferFeedback startupDeferHint');
     await toggle.press('Space');
     await confirm('startup', false, 'initial');
     assert.deepEqual(await actions(), ['toggle:startup']);

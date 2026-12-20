@@ -78,6 +78,7 @@ a{color:inherit}
 .shortcut-setting-control{display:flex;align-items:center;gap:6px;min-height:32px;font-size:13px;cursor:pointer}
 .shortcut-feedback{display:flex;align-items:center;justify-content:flex-end;gap:6px;max-width:min(34ch,100%)}
 .shortcut-feedback p{margin:0;font-size:12px;line-height:1.45;color:var(--text-3);text-align:right;overflow-wrap:anywhere}
+.setting-hint{margin:0;max-width:min(56ch,100%);font-size:12px;line-height:1.45;color:var(--text-3);text-align:right;overflow-wrap:anywhere}
 .shortcut-setting[data-error=true] .shortcut-feedback p{color:var(--err-text)}
 .shortcut-setting .switch[aria-checked=false]{background:#949ba7;box-shadow:inset 0 0 0 1px #818997}
 [data-theme=dark] .shortcut-setting .switch[aria-checked=false]{background:#565f6e;box-shadow:inset 0 0 0 1px #828c9c}

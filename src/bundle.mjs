@@ -55,7 +55,7 @@ export function apply(ctx, configuration, { load = loadModule,
   let lifecycleAttempt = null;
   let pumping = null, repump = false, bootstrapReady = false, stateUnsubscribe = null;
   let startAttempt = null, recheckTask = null, settingsAttempt = null;
-  let startupInitialized = false, startupToken = null, startupError = null;
+  let startupInitialized = false, startupToken = null, startupError = null, startupDeferTimer = null;
   let userIntent = 0, retryingRelease = false;
   let startupReleasePending = false, startupReleaseOperationId = null, runtimeRetryTask = null;
   let startupReleaseRecord = null, startupSupersession = null;
@@ -462,6 +462,7 @@ export function apply(ctx, configuration, { load = loadModule,
   }, { global: true, prepend: true });
   ctx.effect(() => async () => {
     destroyed = true;
+    if (startupDeferTimer !== null) { clearTimeout(startupDeferTimer); startupDeferTimer = null; }
     cleanupUnsubscribe?.();
     coordinator.stop();
     stateUnsubscribe?.();
@@ -975,7 +976,24 @@ export function apply(ctx, configuration, { load = loadModule,
       }
     }
   }).catch(backgroundError));
-  initializeStartup(coordinator.captureEpoch());
+  scheduleInitialStartup();
+
+  function scheduleInitialStartup() {
+    if (configuration.deferStartup !== true) { initializeStartup(coordinator.captureEpoch()); return; }
+    const delayMs = typeof configuration.startupDeferMs === 'number' && Number.isFinite(configuration.startupDeferMs)
+      ? Math.min(60_000, Math.max(0, configuration.startupDeferMs)) : 4000;
+    // Let plugin application return before the synchronous control-record scan starts.
+    startupDeferTimer = setTimeout(() => {
+      startupDeferTimer = null;
+      if (destroyed || disabling) return;
+      try { initializeStartup(coordinator.captureEpoch()); }
+      catch (error) {
+        backgroundError(error);
+        if (!destroyed) coordinator.block(error?.code);
+      }
+    }, delayMs);
+    startupDeferTimer.unref?.();
+  }
 
   function initializeStartup(token) {
     startupToken = token;

@@ -24,6 +24,17 @@ function validate(value) {
   if (typeof budget !== 'number') return issue('Expected a number.', ['budgetMs']);
   if (budget < 30_000 || budget > 120_000) return issue('Expected a number between 30000 and 120000.', ['budgetMs']);
   output.budgetMs = budget;
+  const deferStartup = nullable(input.deferStartup) ? false : input.deferStartup;
+  if (typeof deferStartup !== 'boolean') return issue('Expected a boolean.', ['deferStartup']);
+  output.deferStartup = deferStartup;
+  const startupDeferMs = nullable(input.startupDeferMs) ? 4000 : input.startupDeferMs;
+  if (typeof startupDeferMs !== 'number' || !Number.isFinite(startupDeferMs)) {
+    return issue('Expected a number.', ['startupDeferMs']);
+  }
+  if (startupDeferMs < 0 || startupDeferMs > 60_000) {
+    return issue('Expected a number between 0 and 60000.', ['startupDeferMs']);
+  }
+  output.startupDeferMs = startupDeferMs;
   // Schemastery's object schema keeps unknown enumerable fields, including inherited ones.
   for (const key in input) if (!(key in output)) output[key] = input[key];
   return { value: output };

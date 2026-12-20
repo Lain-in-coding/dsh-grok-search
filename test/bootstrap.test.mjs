@@ -19,14 +19,16 @@ import { createGrokProvider } from '../src/provider.mjs';
 import { createRoutedSearch } from '../src/core/routed-search.mjs';
 import { createReleaseBarrier } from '../src/core/release-transaction.mjs';
 
-const defaults = { executable: '', executableArgs: [], configPath: '', budgetMs: 120_000 };
+const defaults = { executable: '', executableArgs: [], configPath: '', budgetMs: 120_000,
+  deferStartup: false, startupDeferMs: 4000 };
 const validate = value => Config['~standard'].validate(value);
 
 test('the standalone Config implements the synchronous Standard Schema contract on the minimum host', () => {
   assert.equal(BundleConfig, Config);
   assert.equal(CoreConfig, Config);
   // Cordis 4.0.5 consumes this protocol before running apply; no host class is required.
-  for (const input of [undefined, null, {}, { executable: null, executableArgs: null, configPath: null, budgetMs: null }]) {
+  for (const input of [undefined, null, {},
+    { executable: null, executableArgs: null, configPath: null, budgetMs: null, deferStartup: null, startupDeferMs: null }]) {
     const result = validate(input);
     assert.equal('then' in result, false);
     assert.deepEqual(result, { value: defaults });
@@ -239,12 +241,13 @@ function bootstrapFixture({ hostVersion = '0.2.1-rc.2', ready = true, overrides 
   stateFactory = null, storeFactory = null, retryDelay = async () => {}, trackedServices = [] } = {}) {
   const h = bootstrapHost({ ready, trackedServices }), calls = [], stateListeners = new Set();
   h.ctx.profileContext.dir = mkdtempSync(join(tmpdir(), 'dsh-bootstrap-profile-'));
-  let record = initialRecord, confirmation = false, notified = false, confirmationError = null;
+  let record = initialRecord, confirmation = false, notified = false, confirmationError = null, storeReads = 0;
   const createPreferences = preferencesFactory ?? (() => ({
     snapshot: () => ({ value: { githubReadEnabled: githubEnabled } }),
   }));
   const store = {
-    read: () => { if (readError) throw readError; return record; }, startMaintenance: () => calls.push('maintenance'),
+    read: () => { storeReads++; if (readError) throw readError; return record; },
+    startMaintenance: () => calls.push('maintenance'),
   };
   const makeState = ({ pluginVersion }) => ({
     snapshot: () => ({ hostVersion, pluginVersion, revision: confirmation || notified ? 'a'.repeat(64) : 'missing', confirmed: confirmation,
@@ -324,7 +327,7 @@ function bootstrapFixture({ hostVersion = '0.2.1-rc.2', ready = true, overrides 
       return { ...selected, directory: selected.directory ?? join(h.ctx.profileContext.dir, 'control-intent.records') };
     }, createPreferences, retryDelay,
   });
-  return { ...h, calls, start, store,
+  return { ...h, calls, start, store, storeReads: () => storeReads,
     loseConfirmation(errorCode = null) {
       confirmation = false; confirmationError = errorCode;
       for (const listener of stateListeners) listener();
@@ -2575,6 +2578,10 @@ test('Config preserves unknown fields, optional arguments and non-integer budget
   assert.equal(Number.isNaN(validate({ budgetMs: NaN }).value.budgetMs), true);
   assert.deepEqual(validate(Object.create({ inherited: extra })).value, { ...defaults, inherited: extra });
   for (const budgetMs of [30_000, 120_000]) assert.equal(validate({ budgetMs }).value.budgetMs, budgetMs);
+  assert.deepEqual(validate({ deferStartup: true }).value, { ...defaults, deferStartup: true });
+  for (const startupDeferMs of [0, 4_000.5, 60_000]) {
+    assert.equal(validate({ startupDeferMs }).value.startupDeferMs, startupDeferMs);
+  }
 });
 
 test('Config reports invalid known fields without coercion or disclosing their values', () => {
@@ -2583,6 +2590,9 @@ test('Config reports invalid known fields without coercion or disclosing their v
     [{ configPath: false }, ['configPath']], [{ executableArgs: 'private-input' }, ['executableArgs']],
     [{ executableArgs: [1] }, ['executableArgs', 0]], [{ budgetMs: '120000' }, ['budgetMs']],
     [{ budgetMs: 29_999 }, ['budgetMs']], [{ budgetMs: Infinity }, ['budgetMs']],
+    [{ deferStartup: 'true' }, ['deferStartup']], [{ startupDeferMs: '4000' }, ['startupDeferMs']],
+    [{ startupDeferMs: -1 }, ['startupDeferMs']], [{ startupDeferMs: 60_001 }, ['startupDeferMs']],
+    [{ startupDeferMs: NaN }, ['startupDeferMs']], [{ startupDeferMs: Infinity }, ['startupDeferMs']],
   ]) {
     const result = validate(input);
     assert.deepEqual(result.issues[0].path, path);
@@ -2600,6 +2610,46 @@ test('synchronous host config resolution rejects invalid protocols, promises and
   }
   assert.throws(() => resolveRuntimeConfig({ Config }, { budgetMs: 'not-a-number' }),
     error => error.code === 'COMPAT_CONFIG_INVALID' && error[Symbol.for('ValidationError')] === true);
+});
+
+const waitFor = async (predicate, timeoutMs = 2000) => {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for condition');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+};
+
+test('deferStartup postpones the startup record scan until after plugin application returns', async () => {
+  const immediate = bootstrapFixture();
+  try {
+    immediate.start();
+    assert.ok(immediate.storeReads() >= 1, 'the default configuration keeps synchronous startup');
+    await immediate.settle();
+  } finally {
+    await immediate.ctx.dispose();
+  }
+  const f = bootstrapFixture();
+  try {
+    f.start({ ...defaults, deferStartup: true, startupDeferMs: 40 });
+    assert.equal(f.storeReads(), 0, 'plugin application returns before reading control records');
+    assert.equal(f.coordinator().report().coreReady, false);
+    await waitFor(() => f.coordinator().report().coreReady === true);
+    assert.equal(f.coordinator().report().phase, 'ready');
+    assert.ok(f.storeReads() >= 1);
+  } finally {
+    await f.ctx.dispose();
+  }
+});
+
+test('disposing a deferred startup cancels the pending initialization', async () => {
+  const f = bootstrapFixture();
+  f.start({ ...defaults, deferStartup: true, startupDeferMs: 50 });
+  assert.equal(f.storeReads(), 0);
+  await f.ctx.dispose();
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(f.storeReads(), 0);
+  assert.equal(f.calls.includes('program'), false);
 });
 
 test('the cold config hook protects both known Cordis ABIs without a dynamic host import', () => {

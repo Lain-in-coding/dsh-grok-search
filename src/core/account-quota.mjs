@@ -49,7 +49,7 @@ export function quotaDraftConfiguration({ provider, keyIndex = 0, effective = {}
 
 /** Accepts a saved snapshot or an authenticated, validated in-memory draft. */
 export async function queryAccountQuota({ provider, keyIndex = 0, config, signal, fetchImpl = globalThis.fetch }) {
-  if (!['tavily', 'exa', 'firecrawl', 'tinyfish'].includes(provider)) throw failed('CONFIG');
+  if (!['tavily', 'exa', 'firecrawl', 'tinyfish', 'keenable'].includes(provider)) throw failed('CONFIG');
   if (provider === 'exa') return { value: null, supported: false };
   const fields = config?.effective ?? config?.fields ?? config ?? {};
   const get = key => fields[key] && typeof fields[key] === 'object' ? fields[key].value : fields[key];
@@ -63,21 +63,23 @@ export async function queryAccountQuota({ provider, keyIndex = 0, config, signal
   const raw = base.href.replace(/\/+$/, '');
   const url = provider === 'tavily' ? `${raw}/usage`
     : provider === 'firecrawl' ? `${/\/v[12]$/.test(raw) ? raw : `${raw}/v2`}/team/credit-usage`
-      : raw === spec.fallbackUrl ? 'https://agent.tinyfish.ai/v1/wallet'
-        : `${/\/v1$/.test(raw) ? raw : `${raw}/v1`}/wallet`;
+      : provider === 'keenable' ? `${/\/v1$/.test(raw) ? raw : `${raw}/v1`}/billing`
+        : raw === spec.fallbackUrl ? 'https://agent.tinyfish.ai/v1/wallet'
+          : `${/\/v1$/.test(raw) ? raw : `${raw}/v1`}/wallet`;
   const timeout = AbortSignal.timeout(15_000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let response;
   try {
     combined.throwIfAborted();
     response = await fetchImpl(url, { method: 'GET', redirect: 'manual', signal: combined,
-      headers: provider === 'tinyfish' ? { 'X-API-Key': keys[keyIndex] } : { authorization: `Bearer ${keys[keyIndex]}` } });
+      headers: provider === 'tinyfish' || provider === 'keenable'
+        ? { 'X-API-Key': keys[keyIndex] } : { authorization: `Bearer ${keys[keyIndex]}` } });
     combined.throwIfAborted();
     if (!response.ok) {
       await response.body?.cancel?.().catch(() => {});
       const status = response.status;
       const category = status === 401 ? 'AUTH' : status === 403 ? 'PERMISSION' : status === 429 ? 'RATE_LIMIT'
-        : [402, 432, 433].includes(status) ? 'BILLING' : [404, 405].includes(status) ? 'ENDPOINT'
+        : [402, 409, 432, 433].includes(status) ? 'BILLING' : [404, 405].includes(status) ? 'ENDPOINT'
           : status >= 300 && status < 400 ? 'REDIRECT' : 'UPSTREAM';
       throw failed(category, { httpStatus: status });
     }
@@ -120,6 +122,13 @@ export async function queryAccountQuota({ provider, keyIndex = 0, config, signal
       value = { kind: 'credits', used: null, plan: null, remaining: balance,
         keyUsed: null, keyLimit: null, keyRemaining: null,
         note: '团队余额可能包含赠送或按量额度；接口未报告同口径的已用与总额度。' };
+    } else if (provider === 'keenable') {
+      const money = body?.account?.balance?.available;
+      const balance = money && typeof money === 'object' && String(money.currency).toLowerCase() === 'usd'
+        ? money.amount : null;
+      if (typeof balance !== 'number' || !Number.isFinite(balance) || Math.abs(balance) > 1e12) throw failed();
+      value = { kind: 'wallet', balance,
+        note: '可用余额 = 本月未用完的免费额度 + 预付费余额（每月含 100,000 次免费请求），可能包含其他应用调用；不是这次搜索的费用。' };
     } else {
       const balance = body?.available_balance ?? body?.balance;
       if (!['usd', 'USD'].includes(body?.currency)

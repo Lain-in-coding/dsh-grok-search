@@ -2,7 +2,7 @@ import { GrokSearchError } from './errors.mjs';
 import { randomUUID } from 'node:crypto';
 
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const PROVIDERS = new Set(['grok', 'grok-sources', 'tavily', 'exa', 'tinyfish', 'firecrawl', 'github']);
+const PROVIDERS = new Set(['grok', 'grok-sources', 'tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable', 'github']);
 const safeCode = code => typeof code === 'string' && /^[\w.-]{1,64}$/.test(code) ? code : '';
 
 /** Plugin-owned volatile history. Views do not own or extend its lifetime. */

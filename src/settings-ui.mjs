@@ -20,7 +20,7 @@ export const inject = [
 ];
 
 const REMOTE_METHOD_DESCRIPTOR = '@deepseek-ai/dsh-typert-protocol/remote-methods';
-const DIAGNOSABLE_SOURCES = Object.freeze(['tavily', 'exa', 'tinyfish', 'firecrawl', 'github']);
+const DIAGNOSABLE_SOURCES = Object.freeze(['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable', 'github']);
 
 // Short, fixed copy for primary-engine failures. Codes come from this plugin or
 // from grok-search-rs' stable fallback_reason identifiers; never free text.

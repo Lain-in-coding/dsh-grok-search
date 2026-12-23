@@ -2,6 +2,7 @@
 // Loads the generated production client, not a second implementation of its UI.
 const clone = value => structuredClone(value);
 const sourceNames = ['tavily', 'exa', 'tinyfish', 'firecrawl'];
+const allSources = [...sourceNames, 'keenable'];
 const mapping = {
   grok_api_url: ['https://api.x.ai', 'url'], grok_api_key: ['', 'secret'],
   grok_model: ['grok-4-1-fast-reasoning', 'string'], grok_auth_mode: ['api_key', 'string'],
@@ -11,11 +12,13 @@ const mapping = {
   exa_api_url: ['https://api.exa.ai', 'url'], exa_api_key: ['', 'secret'], exa_enabled: [true, 'boolean'],
   tinyfish_search_api_url: ['https://api.search.tinyfish.ai', 'url'], tinyfish_fetch_api_url: ['https://api.fetch.tinyfish.ai', 'url'],
   tinyfish_api_key: ['', 'secret'], tinyfish_enabled: [true, 'boolean'], firecrawl_api_url: ['https://api.firecrawl.dev', 'url'],
-  firecrawl_api_key: ['', 'secret'], firecrawl_enabled: [true, 'boolean'], github_token: ['', 'secret'],
-  source_providers: [sourceNames, 'sources'], default_extra_sources: [3, 'integer'], fallback_sources: [5, 'integer'],
+  firecrawl_api_key: ['', 'secret'], firecrawl_enabled: [true, 'boolean'],
+  keenable_api_url: ['https://api.keenable.ai', 'url'], keenable_api_key: ['', 'secret'], keenable_enabled: [true, 'boolean'],
+  github_token: ['', 'secret'],
+  source_providers: [allSources, 'sources'], default_extra_sources: [3, 'integer'], fallback_sources: [5, 'integer'],
   timeout_seconds: [60, 'integer'], cache_size: [256, 'integer'], response_max_chars: [45000, 'integer'],
 };
-const secrets = ['grok_api_key', 'openai_compatible_api_key', 'tavily_api_key', 'exa_api_key', 'tinyfish_api_key', 'firecrawl_api_key', 'github_token'];
+const secrets = ['grok_api_key', 'openai_compatible_api_key', 'tavily_api_key', 'exa_api_key', 'tinyfish_api_key', 'firecrawl_api_key', 'keenable_api_key', 'github_token'];
 let content = {}, environment = {}, history = {}, currentRevision = 'missing', revisionNumber = 0, environmentRevision = 0, exists = false;
 let prefs = { value: { schemaVersion: 1, grokEnabled: true, githubEnabled: true, githubReadEnabled: false, sourceOrder: [...sourceNames],
   sourceEnabled: Object.fromEntries(sourceNames.map(id => [id, true])) }, revision: 'missing' };

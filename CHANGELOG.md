@@ -2,6 +2,13 @@
 
 本项目沿用语义化版本。`0.x` 阶段仍可能调整接口与兼容范围；升级前请核对版本说明和支持矩阵。
 
+## 未发布
+
+- 新增 Keenable 补充来源：`POST {base}/v1/search`，`X-API-Key` 鉴权，读取 `results[]` 的标题、链接、摘要和 `published_at`，并把响应中的 `usage.credits` 记入搜索日志。
+- Keenable 使用 `keenable_api_url`、`keenable_api_key`、`keenable_enabled` 配置项，参与来源排序与开关；账户额度读取 `GET /v1/billing` 的可用美元余额。
+- 启动 `grok-search-rs` 时从环境变量过滤插件专属的 Keenable 配置；只把排在已启用 Keenable 之前的原生来源交给内核，避免未知来源名导致内核启动失败。
+- 来源卡片、账户额度、诊断、搜索日志和聊天路由卡片均支持 Keenable。
+
 ## 0.4.5 - 2026-11-27
 
 - 插件详情新增「允许在侧边栏显示」，默认关闭。开启后从「网页搜索」直达同一设置页；关闭只隐藏入口，不停用搜索。在活动快捷页关闭时由宿主返回会话，普通详情不会跳转。

@@ -212,3 +212,45 @@ test('draft destination-only edits use the selected saved multi-key and do not r
   } });
   assert.equal(effective.tavily_api_url.value, 'https://saved.test');
 });
+
+test('Keenable billing reports the available USD balance from the account', async () => {
+  for (const [base, expected] of [
+    [undefined, 'https://api.keenable.ai/v1/billing'],
+    ['https://custom.test', 'https://custom.test/v1/billing'],
+    ['https://custom.test/v1/', 'https://custom.test/v1/billing'],
+  ]) {
+    const result = await queryAccountQuota({ provider: 'keenable',
+      config: { keenable_api_key: 'keen_synthetic', ...(base === undefined ? {} : { keenable_api_url: base }) },
+      fetchImpl: async (url, init) => {
+        assert.equal(url, expected);
+        assert.equal(init.headers['X-API-Key'], 'keen_synthetic');
+        assert.equal(init.redirect, 'manual');
+        return json({ object: 'billing', prices: [], account: {
+          balance: { available: { amount: 396.48, amount_decimal: '396.48', currency: 'usd' } },
+          billing_url: 'https://app.keenable.ai/console/billing', as_of: '2026-11-30T10:00:00.000Z' } });
+      } });
+    assert.equal(result.supported, true);
+    assert.equal(result.value.kind, 'wallet');
+    assert.equal(result.value.balance, 396.48);
+    assert.match(result.value.note, /100,000/);
+  }
+});
+
+test('Keenable quota rejects missing accounts, wrong currency and HTTP errors without echoing bodies', async () => {
+  for (const fetchImpl of [
+    async () => json({ object: 'billing', prices: [], account: null }),
+    async () => json({ account: { balance: { available: { amount: 1, currency: 'eur' } } } }),
+    async () => json({ account: { balance: { available: { amount: '1', currency: 'usd' } } } }),
+    async () => new Response('secret body', { status: 401 }),
+    async () => new Response('secret body', { status: 402 }),
+  ]) {
+    await assert.rejects(queryAccountQuota({ provider: 'keenable',
+      config: { keenable_api_key: 'keen_synthetic' }, fetchImpl }),
+    error => error.code === 'QUOTA_QUERY_FAILED' && !JSON.stringify(error).includes('secret'));
+  }
+  const draft = quotaDraftConfiguration({ provider: 'keenable',
+    effective: { keenable_api_url: { value: 'https://api.keenable.ai' }, keenable_api_key: { value: 'saved' } },
+    draft: { baseUrl: 'https://custom.test/v1', apiKey: 'draft-key' } });
+  assert.equal(draft.config.keenable_api_url.value, 'https://custom.test/v1');
+  assert.equal(draft.config.keenable_api_key.value, 'draft-key');
+});

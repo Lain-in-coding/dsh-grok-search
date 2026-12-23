@@ -8,7 +8,7 @@ import { createSearchLog } from './search-log.mjs';
 import { validateSearchQuery } from './search-query.mjs';
 
 const CODE = /^[\w.-]{1,64}$/;
-const SOURCES = new Set(['grok', 'tavily', 'exa', 'tinyfish', 'firecrawl']);
+const SOURCES = new Set(['grok', 'tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable']);
 const EXECUTION_EPOCH = Symbol('executionEpoch');
 const codeOf = error => typeof error?.code === 'string' && CODE.test(error.code) ? error.code : 'GROK_SEARCH_FAILED';
 const failureRows = list => (Array.isArray(list) ? list : []).slice(0, 8)

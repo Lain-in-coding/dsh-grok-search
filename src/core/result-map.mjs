@@ -11,7 +11,7 @@ const optionalText = value => {
 const SOURCE_LABELS = new Map([
   ['grok_responses', { provider: 'grok', role: 'primary' }],
   ['openai_compatible', { provider: 'grok', role: 'primary' }],
-  ...['tavily', 'exa', 'tinyfish', 'firecrawl'].flatMap(provider => [
+  ...['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'].flatMap(provider => [
     [provider, { provider, role: 'source' }],
     [`${provider}_fallback`, { provider, role: 'fallback' }],
     [`${provider}_enrichment`, { provider, role: 'enrichment' }],

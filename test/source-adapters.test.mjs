@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSourceRouter } from '../src/core/source-adapters.mjs';
 import { GrokSearchError } from '../src/core/errors.mjs';
+import { capturedExecution } from '../src/core/search-config.mjs';
 
 const baseConfig = () => ({
   tavily_api_url: 'https://tavily.test/', tavily_api_key: 'tvly-key', tavily_enabled: true,
   exa_api_url: 'https://exa.test', exa_api_key: 'exa-key', exa_enabled: true,
   tinyfish_search_api_url: 'https://tinyfish.test/search', tinyfish_api_key: '', tinyfish_enabled: true,
   firecrawl_api_url: 'https://firecrawl.test', firecrawl_api_key: 'fc-key', firecrawl_enabled: true,
+  keenable_api_url: 'https://keenable.test', keenable_api_key: '', keenable_enabled: true,
   fallback_sources: 5, timeout_seconds: 60, github_token: '',
 });
 const asFields = values => ({ fields: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value }])) });
@@ -613,7 +615,7 @@ test('the chain order and on/off come from the shared source_providers and *_ena
   // An explicit list sets the order and excludes unnamed sources, as grok-search-rs does.
   const ordered = router({ config: { ...baseConfig(), source_providers: ['firecrawl', 'exa'] },
     fetchImpl: async url => url.includes('firecrawl') ? json({}, 503) : json({ results: [{ url: 'https://exa.example' }] }) });
-  assert.deepEqual(ordered.instance.snapshot().order, ['firecrawl', 'exa', 'tavily', 'tinyfish']);
+  assert.deepEqual(ordered.instance.snapshot().order, ['firecrawl', 'exa', 'tavily', 'tinyfish', 'keenable']);
   assert.equal(ordered.instance.snapshot().states.tavily, 'disabled');
   const result = await ordered.instance.search({ query: 'q' });
   assert.equal(result.search_provider, 'exa');
@@ -664,4 +666,92 @@ test('network diagnostics retain known transport codes but never arbitrary token
   assert.equal(result.code, 'NETWORK');
   assert.equal(result.keys[0].cause, undefined);
   assert.doesNotMatch(JSON.stringify(result), /TOKEN_SHAPED_PRIVATE_VALUE|private upstream body/);
+});
+
+test('Keenable uses the keyed v1 endpoint and maps results and reported credits', async () => {
+  const config = without({ ...baseConfig(), keenable_api_key: 'keen_synthetic' },
+    'tavily', 'exa', 'tinyfish', 'firecrawl');
+  const events = [];
+  const { instance, calls } = router({ config, fetchImpl: async () => json({
+    query: 'q', mode: 'pro', results: [
+      { title: 'Keenable result', url: 'https://example.test/a', snippet: 'alpha',
+        published_at: '2026-10-30T00:00:00Z', acquired_at: '2026-11-03T08:57:22Z' },
+      { title: 'No date', url: 'https://example.test/b', snippet: 'beta' },
+    ],
+    usage: { sku: 'search.pro', amount: 1, credits: 1, paid: false, credits_remaining: 99999 },
+  }) });
+  const result = await instance.search({ query: 'q', maxResults: 3, onCall: value => events.push(value) });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://keenable.test/v1/search');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['x-api-key'], 'keen_synthetic');
+  assert.equal(calls[0].init.headers['content-type'], 'application/json');
+  assert.equal(calls[0].init.redirect, 'error');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { query: 'q', max_results: 3, snippet_max_length: 1200 });
+  assert.equal(result.search_provider, 'keenable');
+  assert.equal(result.fallback_used, true);
+  assert.deepEqual(result.sources, [
+    { url: 'https://example.test/a', title: 'Keenable result', snippet: 'alpha', publishedAt: '2026-10-30T00:00:00Z' },
+    { url: 'https://example.test/b', title: 'No date', snippet: 'beta' },
+  ]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].provider, 'keenable');
+  assert.equal(events[0].keyIndex, 0);
+  assert.equal(events[0].result, 'ok');
+  assert.deepEqual(events[0].charge, { amount: 1, unit: 'credits', basis: 'reported' });
+  assert.ok(!JSON.stringify(result).includes('keen_synthetic'));
+  const diagnosis = await instance.diagnoseProvider('keenable');
+  assert.equal(diagnosis.status, 'ok');
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.parse(calls[1].init.body).max_results, 1);
+});
+
+test('Keenable accepts a /v1 base without doubling it and surfaces 402 credit exhaustion', async () => {
+  const config = without({ ...baseConfig(), keenable_api_key: 'keen_synthetic', keenable_api_url: 'https://keenable.test/v1/' },
+    'tavily', 'exa', 'tinyfish', 'firecrawl');
+  const okRouter = router({ config, fetchImpl: async () => json({ results: [{ url: 'https://example.test/ok' }] }) });
+  const ok = await okRouter.instance.search({ query: 'q' });
+  assert.equal(okRouter.calls[0].url, 'https://keenable.test/v1/search');
+  assert.equal(ok.search_provider, 'keenable');
+  assert.deepEqual(ok.sources, [{ url: 'https://example.test/ok' }]);
+  const exhausted = router({ config, fetchImpl: async () => json({ error: 'Payment required', code: 'insufficient_credits' }, 402) });
+  await assert.rejects(exhausted.instance.search({ query: 'q' }), error => {
+    const failure = error.details.failures[0];
+    return error.code === 'SOURCE_ALL_FAILED' && failure.provider === 'keenable' && failure.code === 'HTTP_402'
+      && failure.httpStatus === 402 && /额度/.test(failure.message);
+  });
+  const limited = router({ config, fetchImpl: async () => json({ error: 'Rate limited', code: 'rate_limit_per_second' }, 429) });
+  await assert.rejects(limited.instance.search({ query: 'q' }), error =>
+    error.code === 'SOURCE_ALL_FAILED' && error.details.failures[0].code === 'HTTP_429');
+});
+
+test('Rust env overrides never receive plugin-only Keenable fields or its source name', () => {
+  const config = { ...baseConfig(), source_providers: ['exa', 'tavily', 'keenable'],
+    keenable_api_key: 'keen_synthetic', keenable_enabled: true };
+  const execution = capturedExecution({ execution: { executable: 'synthetic', envOverrides: { EXISTING: '1' } } }, config);
+  assert.equal(execution.envOverrides.EXISTING, '1');
+  assert.equal(execution.envOverrides.GROK_SEARCH_SOURCE_PROVIDERS, 'exa,tavily');
+  assert.equal('KEENABLE_API_KEY' in execution.envOverrides, false);
+  assert.equal('KEENABLE_API_URL' in execution.envOverrides, false);
+  assert.equal('KEENABLE_ENABLED' in execution.envOverrides, false);
+  assert.equal(execution.envOverrides.EXA_ENABLED, 'true');
+  const onlyKeenable = capturedExecution({ execution: { envOverrides: {} } },
+    { ...baseConfig(), source_providers: ['keenable'], keenable_api_key: 'keen_synthetic' });
+  assert.equal(onlyKeenable.envOverrides.GROK_SEARCH_SOURCE_PROVIDERS, '');
+  for (const id of ['TAVILY_ENABLED', 'EXA_ENABLED', 'TINYFISH_ENABLED', 'FIRECRAWL_ENABLED']) {
+    assert.equal(onlyKeenable.envOverrides[id], 'false', id);
+  }
+  // Native sources ranked after an active Keenable stay with the plugin chain.
+  const middle = capturedExecution({ execution: { envOverrides: {} } },
+    { ...baseConfig(), source_providers: ['exa', 'keenable', 'tavily'], keenable_api_key: 'keen_synthetic' });
+  assert.equal(middle.envOverrides.GROK_SEARCH_SOURCE_PROVIDERS, 'exa');
+  assert.equal(middle.envOverrides.EXA_ENABLED, 'true');
+  // A configured but switched-off or keyless Keenable does not change Rust's chain.
+  for (const off of [
+    { ...baseConfig(), source_providers: ['keenable', 'exa', 'tavily'], keenable_api_key: 'keen_synthetic', keenable_enabled: false },
+    { ...baseConfig(), source_providers: ['keenable', 'exa', 'tavily'], keenable_api_key: '' },
+  ]) {
+    const fallback = capturedExecution({ execution: { envOverrides: {} } }, off);
+    assert.equal(fallback.envOverrides.GROK_SEARCH_SOURCE_PROVIDERS, 'exa,tavily');
+  }
 });

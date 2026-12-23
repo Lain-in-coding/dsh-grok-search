@@ -15,7 +15,7 @@ const MAX_HISTORY_INDEX_BYTES = 262_144;
 const DEFAULT_HISTORY_MAX_ENTRIES = 20;
 const DEFAULT_HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const field = (env, type, fallback, extra = {}) => Object.freeze({ env, type, fallback, ...extra });
-export const SOURCE_PROVIDERS = Object.freeze(['tavily', 'exa', 'tinyfish', 'firecrawl']);
+export const SOURCE_PROVIDERS = Object.freeze(['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable']);
 export const CONFIG_FIELDS = Object.freeze({
   grok_api_url: field('GROK_SEARCH_URL', 'url', 'https://api.x.ai'),
   grok_api_key: field('GROK_SEARCH_API_KEY', 'secret', ''),
@@ -40,6 +40,9 @@ export const CONFIG_FIELDS = Object.freeze({
   firecrawl_api_url: field('FIRECRAWL_API_URL', 'url', 'https://api.firecrawl.dev'),
   firecrawl_api_key: field('FIRECRAWL_API_KEY', 'secret', ''),
   firecrawl_enabled: field('FIRECRAWL_ENABLED', 'boolean', true),
+  keenable_api_url: field('KEENABLE_API_URL', 'url', 'https://api.keenable.ai'),
+  keenable_api_key: field('KEENABLE_API_KEY', 'secret', ''),
+  keenable_enabled: field('KEENABLE_ENABLED', 'boolean', true),
   github_token: field('GITHUB_TOKEN', 'secret', ''),
   source_providers: field('GROK_SEARCH_SOURCE_PROVIDERS', 'sources', SOURCE_PROVIDERS),
   default_extra_sources: field('GROK_SEARCH_EXTRA_SOURCES', 'integer', 3, { min: 0, max: 10 }),

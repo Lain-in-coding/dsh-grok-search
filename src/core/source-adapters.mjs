@@ -18,6 +18,9 @@ const sourceChain = createSourceChain();
  *   TinyFish  GET {search_api_url}?query=..., X-API-Key; one raw key.
  *   Firecrawl POST {base}/search, Bearer; base gains /v2 unless it already
  *             ends with /v1 or /v2; results from data.web, data or results.
+ *   Keenable  POST {base}/v1/search, X-API-Key; max_results 1..50, results
+ *             from results[] with published_at. The keyed endpoint reports
+ *             the credit cost in usage.credits.
  * Upstream echoes response bodies in its errors; this module never does.
  */
 
@@ -41,6 +44,8 @@ function parseBase(value, fallback) {
 }
 
 const firecrawlBase = base => /\/v[12]$/.test(base) ? base : `${base}/v2`;
+const keenableBase = base => /\/v1$/.test(base) ? base : `${base}/v1`;
+const KEENABLE_SNIPPET_MAX_LENGTH = 1200;
 
 function withQuery(base, params) {
   const url = new URL(base);
@@ -118,11 +123,24 @@ const sourceSpec = Object.freeze({
       return rows.map(item => normalizeItem(item, 'firecrawl', { snippet: ['description', 'markdown', 'content'] }));
     },
   }),
+  keenable: Object.freeze({
+    url: 'keenable_api_url', key: 'keenable_api_key', enabled: 'keenable_enabled',
+    fallbackUrl: 'https://api.keenable.ai', multiKey: false,
+    request: (base, key, query, limit) => ({
+      url: `${keenableBase(base)}/search`,
+      init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key },
+        body: JSON.stringify({ query, max_results: Math.min(50, Math.max(1, limit)),
+          snippet_max_length: KEENABLE_SNIPPET_MAX_LENGTH }) },
+    }),
+    read: body => (Array.isArray(body?.results) ? body.results : [])
+      .map(item => normalizeItem(item, 'keenable', { snippet: ['snippet'], date: ['published_at'] })),
+  }),
 });
 
 const HTTP_MESSAGES = Object.freeze({
   400: '请求被拒绝（HTTP 400），请检查 Base URL 是否指向搜索接口。',
   401: 'API Key 无效或已失效。',
+  402: '账户额度已用尽或计费受限（HTTP 402）。',
   403: 'API Key 没有访问权限或已被停用。',
   404: '接口地址不存在，请检查 Base URL。',
   405: '接口不接受该请求方式，请检查 Base URL。',
@@ -238,7 +256,8 @@ export function createSourceRouter({ getConfig, getPreferences, fetchImpl = glob
       combined.throwIfAborted();
       const sources = source.spec.read(body, limit).filter(Boolean);
       const amount = source.id === 'tavily' ? body?.usage?.credits : source.id === 'firecrawl' ? body?.creditsUsed
-        : source.id === 'exa' ? body?.costDollars?.total : null;
+        : source.id === 'exa' ? body?.costDollars?.total
+          : source.id === 'keenable' ? body?.usage?.credits : null;
       const charge = typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 && amount <= 1e9
         ? { amount, unit: source.id === 'exa' ? 'USD' : 'credits', basis: source.id === 'exa' ? 'estimated' : 'reported' } : null;
       return sources.length ? { status: 'ok', sources, charge, elapsedMs: elapsed() }

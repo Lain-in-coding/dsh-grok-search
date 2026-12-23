@@ -21,6 +21,7 @@ const logoFiles = {
   exaDark: 'exa-logomark-white.svg',
   tinyfish: 'tinyfish-icon.svg',
   firecrawl: 'firecrawl-logo.svg',
+  keenable: 'keenable.png',
   github: 'github-invertocat-black.svg',
   githubDark: 'github-invertocat-white.svg',
 };

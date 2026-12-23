@@ -8,7 +8,7 @@ async page => {
       await page.locator('#routeCard:not([data-s=load])').waitFor();
     };
     await state('fresh');
-    check('six source rows on first installation', await page.locator('.row').count() === 6);
+    check('seven source rows on first installation', await page.locator('.row').count() === 7);
     check('no configured source was secretly diagnosed', await page.evaluate(() =>
       !window.harness.state.calls.some(row => row.method === 'diagnoseProvider')));
     await page.locator('.row[data-id=tavily] .row-main').click();

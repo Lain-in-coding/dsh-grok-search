@@ -8,7 +8,7 @@ import { createSourceChain } from '../src/core/source-chain.mjs';
 import { createSharedConfigStore, SOURCE_PROVIDERS } from '../src/core/shared-config.mjs';
 
 const chain = createSourceChain();
-const ALL = ['tavily', 'exa', 'tinyfish', 'firecrawl'];
+const ALL = ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'];
 const fieldsOf = ({ list, flags = {}, locked = {} } = {}) => ({
   ...(list === undefined ? {} : { source_providers: { value: list, readOnly: locked.list === true } }),
   ...Object.fromEntries(ALL.filter(id => id in flags)
@@ -23,8 +23,9 @@ const codeOf = code => error => error.code === code;
 const permutations = list => list.length <= 1 ? [list]
   : list.flatMap((item, index) => permutations(list.filter((_, at) => at !== index)).map(rest => [item, ...rest]));
 
-test('the chain uses the same four sources as the shared config', () => {
+test('the chain uses the same five sources as the shared config', () => {
   assert.deepEqual([...chain.SOURCES], [...SOURCE_PROVIDERS]);
+  assert.deepEqual([...chain.SOURCES], ALL);
 });
 
 test('the embedded copy runs without outer bindings', () => {
@@ -33,16 +34,18 @@ test('the embedded copy runs without outer bindings', () => {
   assert.deepEqual(embedded.view(fields), chain.view(fields));
   assert.deepEqual(embedded.plan(fields, { kind: 'toggle', id: 'tinyfish', on: true }),
     chain.plan(fields, { kind: 'toggle', id: 'tinyfish', on: true }));
+  assert.deepEqual(embedded.plan(fields, { kind: 'toggle', id: 'keenable', on: true }),
+    chain.plan(fields, { kind: 'toggle', id: 'keenable', on: true }));
 });
 
-test('view follows grok-search-rs: empty list is canonical, a list keeps only its sources in order', () => {
+test('view follows the shared list: empty list is canonical, a list keeps only its sources in order', () => {
   assert.deepEqual(chain.view({}), { order: ALL, listed: ALL, explicit: false,
-    enabled: { tavily: true, exa: true, tinyfish: true, firecrawl: true },
-    flags: { tavily: true, exa: true, tinyfish: true, firecrawl: true },
-    flagLocked: { tavily: false, exa: false, tinyfish: false, firecrawl: false }, orderLocked: false });
+    enabled: { tavily: true, exa: true, tinyfish: true, firecrawl: true, keenable: true },
+    flags: { tavily: true, exa: true, tinyfish: true, firecrawl: true, keenable: true },
+    flagLocked: { tavily: false, exa: false, tinyfish: false, firecrawl: false, keenable: false }, orderLocked: false });
   const listed = chain.view(fieldsOf({ list: ['firecrawl', 'exa'], flags: { exa: false } }));
-  assert.deepEqual(listed.order, ['firecrawl', 'exa', 'tavily', 'tinyfish']);
-  assert.deepEqual(listed.enabled, { tavily: false, exa: false, tinyfish: false, firecrawl: true });
+  assert.deepEqual(listed.order, ['firecrawl', 'exa', 'tavily', 'tinyfish', 'keenable']);
+  assert.deepEqual(listed.enabled, { tavily: false, exa: false, tinyfish: false, firecrawl: true, keenable: false });
   assert.equal(listed.explicit, true);
   // Same normalisation as upstream csv_list; unknown names never reach the chain.
   const csv = chain.view({ source_providers: ' Exa, tavily ,exa,,unknown' });
@@ -55,9 +58,35 @@ test('view follows grok-search-rs: empty list is canonical, a list keeps only it
   assert.equal(locks.flagLocked.exa, true);
 });
 
+test('a legacy four-source list appends Keenable off and enabling it writes one list entry', () => {
+  const legacy = fieldsOf({ list: ['exa', 'tavily', 'tinyfish', 'firecrawl'] });
+  const before = chain.view(legacy);
+  assert.deepEqual(before.order, ['exa', 'tavily', 'tinyfish', 'firecrawl', 'keenable']);
+  assert.equal(before.enabled.keenable, false);
+  assert.equal(before.flags.keenable, true);
+  const updates = chain.plan(legacy, { kind: 'toggle', id: 'keenable', on: true });
+  assert.deepEqual(updates, { source_providers: ['exa', 'tavily', 'tinyfish', 'firecrawl', 'keenable'] });
+  const after = chain.view(applyUpdates(legacy, updates));
+  assert.equal(after.enabled.keenable, true);
+  assert.deepEqual(after.order, ['exa', 'tavily', 'tinyfish', 'firecrawl', 'keenable']);
+});
+
+test('Keenable can be dragged to any position and toggled independently', () => {
+  const fields = fieldsOf({ list: ALL });
+  const moved = chain.plan(fields, { kind: 'order', order: ['keenable', 'exa', 'tavily', 'firecrawl', 'tinyfish'] });
+  assert.deepEqual(moved, { source_providers: ['keenable', 'exa', 'tavily', 'firecrawl', 'tinyfish'] });
+  const after = chain.view(applyUpdates(fields, moved));
+  assert.deepEqual(after.order, ['keenable', 'exa', 'tavily', 'firecrawl', 'tinyfish']);
+  assert.deepEqual(after.enabled, chain.view(fields).enabled);
+  const off = chain.plan(fields, { kind: 'toggle', id: 'keenable', on: false });
+  assert.deepEqual(off, { keenable_enabled: false });
+  assert.equal(chain.view(applyUpdates(fields, off)).enabled.keenable, false);
+  assert.equal(chain.view(applyUpdates(fields, off)).order[0], 'tavily');
+});
+
 test('any toggle changes only that source, from every listed and switch state', () => {
-  const lists = [undefined, [], ['exa'], ['exa', 'tavily'], ['firecrawl', 'tinyfish', 'exa'], ['tinyfish', 'exa', 'tavily', 'firecrawl']];
-  for (const list of lists) for (let mask = 0; mask < 16; mask++) {
+  const lists = [undefined, [], ['exa'], ['exa', 'tavily'], ['firecrawl', 'tinyfish', 'exa'], ['tinyfish', 'exa', 'tavily', 'firecrawl'], ['keenable', 'exa']];
+  for (const list of lists) for (let mask = 0; mask < 32; mask++) {
     const flags = Object.fromEntries(ALL.map((id, bit) => [id, (mask & (1 << bit)) === 0]));
     const fields = fieldsOf({ list, flags });
     const before = chain.view(fields);
@@ -75,8 +104,8 @@ test('any toggle changes only that source, from every listed and switch state', 
 });
 
 test('any drag keeps every on/off state and yields exactly the dragged order', () => {
-  const lists = [undefined, ['exa'], ['exa', 'tavily'], ['firecrawl', 'tinyfish', 'exa']];
-  for (const list of lists) for (let mask = 0; mask < 16; mask++) {
+  const lists = [undefined, ['exa'], ['exa', 'tavily'], ['firecrawl', 'tinyfish', 'exa'], ['keenable', 'tavily']];
+  for (const list of lists) for (let mask = 0; mask < 32; mask++) {
     const flags = Object.fromEntries(ALL.map((id, bit) => [id, (mask & (1 << bit)) === 0]));
     const fields = fieldsOf({ list, flags });
     const before = chain.view(fields);
@@ -98,16 +127,19 @@ test('toggles write the minimum: a switch, or an appended list entry', () => {
     { source_providers: ['exa', 'tavily'] });
   assert.deepEqual(chain.plan(fieldsOf({ list: ['exa'], flags: { tavily: false } }), { kind: 'toggle', id: 'tavily', on: true }),
     { tavily_enabled: true, source_providers: ['exa', 'tavily'] });
-  // Switching every source off is allowed: grok-search-rs then has no fallback.
+  assert.deepEqual(chain.plan(fieldsOf({ list: ['exa'] }), { kind: 'toggle', id: 'keenable', on: true }),
+    { source_providers: ['exa', 'keenable'] });
+  // Switching every source off is allowed: the router then has no fallback.
   const off = fieldsOf({ list: ['exa'] });
   assert.deepEqual(chain.plan(off, { kind: 'toggle', id: 'exa', on: false }), { exa_enabled: false });
 });
 
 test('drags write the full list and keep left-out sources off through their switch', () => {
-  assert.deepEqual(chain.plan({}, { kind: 'order', order: ['exa', 'tavily', 'tinyfish', 'firecrawl'] }),
-    { source_providers: ['exa', 'tavily', 'tinyfish', 'firecrawl'] });
-  assert.deepEqual(chain.plan(fieldsOf({ list: ['exa', 'tavily'] }), { kind: 'order', order: ['tavily', 'exa', 'tinyfish', 'firecrawl'] }),
-    { tinyfish_enabled: false, firecrawl_enabled: false, source_providers: ['tavily', 'exa', 'tinyfish', 'firecrawl'] });
+  assert.deepEqual(chain.plan({}, { kind: 'order', order: ['exa', 'tavily', 'tinyfish', 'firecrawl', 'keenable'] }),
+    { source_providers: ['exa', 'tavily', 'tinyfish', 'firecrawl', 'keenable'] });
+  assert.deepEqual(chain.plan(fieldsOf({ list: ['exa', 'tavily'] }), { kind: 'order', order: ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'] }),
+    { tinyfish_enabled: false, firecrawl_enabled: false, keenable_enabled: false,
+      source_providers: ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'] });
   // The default value from a snapshot is the canonical list: no write needed.
   assert.deepEqual(chain.plan(fieldsOf({ list: ALL }), { kind: 'order', order: ALL }), {});
 });
@@ -115,22 +147,24 @@ test('drags write the full list and keep left-out sources off through their swit
 test('environment-owned fields are never written', () => {
   // A switch forced on by the environment can still leave the chain.
   assert.deepEqual(chain.plan(fieldsOf({ flags: { tavily: true }, locked: { tavily: true } }), { kind: 'toggle', id: 'tavily', on: false }),
-    { source_providers: ['exa', 'tinyfish', 'firecrawl'] });
+    { source_providers: ['exa', 'tinyfish', 'firecrawl', 'keenable'] });
   assert.throws(() => chain.plan(fieldsOf({ flags: { tavily: false }, locked: { tavily: true } }), { kind: 'toggle', id: 'tavily', on: true }),
     codeOf('CONFIG_ENV_OVERRIDE'));
   const envList = fieldsOf({ list: ['exa', 'tavily'], locked: { list: true } });
   assert.throws(() => chain.plan(envList, { kind: 'toggle', id: 'tinyfish', on: true }), codeOf('CONFIG_ENV_OVERRIDE'));
+  assert.throws(() => chain.plan(envList, { kind: 'toggle', id: 'keenable', on: true }), codeOf('CONFIG_ENV_OVERRIDE'));
   assert.deepEqual(chain.plan(envList, { kind: 'toggle', id: 'exa', on: false }), { exa_enabled: false });
-  assert.throws(() => chain.plan(envList, { kind: 'order', order: ['tavily', 'exa', 'tinyfish', 'firecrawl'] }),
+  assert.throws(() => chain.plan(envList, { kind: 'order', order: ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'] }),
     codeOf('CONFIG_ENV_OVERRIDE'));
-  assert.deepEqual(chain.plan(envList, { kind: 'order', order: ['exa', 'tavily', 'tinyfish', 'firecrawl'] }), {});
+  assert.deepEqual(chain.plan(envList, { kind: 'order', order: ['exa', 'tavily', 'tinyfish', 'firecrawl', 'keenable'] }), {});
   // The only listed source is forced on: an empty list would mean "all on".
   assert.throws(() => chain.plan(fieldsOf({ list: ['tavily'], flags: { tavily: true }, locked: { tavily: true } }),
     { kind: 'toggle', id: 'tavily', on: false }), codeOf('SOURCE_CHAIN_EMPTY'));
   // A source forced on but left out stays out of a dragged list.
   const forced = fieldsOf({ list: ['exa'], flags: { tavily: true }, locked: { tavily: true } });
-  const updates = chain.plan(forced, { kind: 'order', order: ['tavily', 'exa', 'tinyfish', 'firecrawl'] });
-  assert.deepEqual(updates, { tinyfish_enabled: false, firecrawl_enabled: false, source_providers: ['exa', 'tinyfish', 'firecrawl'] });
+  const updates = chain.plan(forced, { kind: 'order', order: ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'] });
+  assert.deepEqual(updates, { tinyfish_enabled: false, firecrawl_enabled: false, keenable_enabled: false,
+    source_providers: ['exa', 'tinyfish', 'firecrawl', 'keenable'] });
   assert.deepEqual(chain.view(applyUpdates(forced, updates)).enabled, chain.view(forced).enabled);
 });
 
@@ -148,13 +182,16 @@ test('planned updates round-trip through the shared config store', () => {
   writeFileSync(path, '# user comment\nsource_providers = ["exa", "tavily"]\ntavily_api_key = "k"\n');
   const store = createSharedConfigStore({ path, env: () => ({}) });
   let snapshot = store.snapshot();
-  const updates = chain.plan(snapshot.fields, { kind: 'order', order: ['tavily', 'firecrawl', 'exa', 'tinyfish'] });
+  const updates = chain.plan(snapshot.fields, { kind: 'order', order: ['tavily', 'keenable', 'firecrawl', 'exa', 'tinyfish'] });
   snapshot = store.save({ expectedRevision: snapshot.revision, updates });
   const view = chain.view(snapshot.fields);
-  assert.deepEqual(view.order, ['tavily', 'firecrawl', 'exa', 'tinyfish']);
-  assert.deepEqual(view.enabled, { tavily: true, exa: true, tinyfish: false, firecrawl: false });
+  assert.deepEqual(view.order, ['tavily', 'keenable', 'firecrawl', 'exa', 'tinyfish']);
+  assert.deepEqual(view.enabled, { tavily: true, exa: true, tinyfish: false, firecrawl: false, keenable: false });
   const toggled = store.save({ expectedRevision: snapshot.revision,
     updates: chain.plan(snapshot.fields, { kind: 'toggle', id: 'firecrawl', on: true }) });
   assert.equal(chain.view(toggled.fields).enabled.firecrawl, true);
+  const keenable = store.save({ expectedRevision: toggled.revision,
+    updates: chain.plan(toggled.fields, { kind: 'toggle', id: 'keenable', on: true }) });
+  assert.equal(chain.view(keenable.fields).enabled.keenable, true);
   assert.equal(store.readEffective().tavily_api_key.value, 'k', 'unrelated values survive');
 });

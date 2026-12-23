@@ -92,7 +92,7 @@ function normalizeUsage(input) {
     const basis = ['reported', 'estimated'].includes(item.charge?.basis) ? item.charge.basis : 'unknown';
     const amount = basis !== 'unknown' && Number.isFinite(item.charge?.amount)
       && item.charge.amount >= 0 && item.charge.amount <= 1e9 ? item.charge.amount : null;
-    const expectedUnit = item.provider === 'tavily' || item.provider === 'firecrawl' ? 'credits' : 'USD';
+    const expectedUnit = item.provider === 'tavily' || item.provider === 'firecrawl' || item.provider === 'keenable' ? 'credits' : 'USD';
     const unit = item.charge?.unit === expectedUnit ? expectedUnit : null;
     const keyIndex = item.provider === 'tavily' && Number.isSafeInteger(item.keyIndex) && item.keyIndex >= 0 && item.keyIndex < 100
       ? item.keyIndex : null;

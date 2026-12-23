@@ -10,6 +10,7 @@ const QUOTA_PROVIDERS = new Set(SUPP);
 const QUOTA_CONSOLE = {
   tavily: 'https://app.tavily.com', exa: 'https://dashboard.exa.ai',
   firecrawl: 'https://www.firecrawl.dev/app', tinyfish: 'https://agent.tinyfish.ai/wallet',
+  keenable: 'https://app.keenable.ai/console',
 };
 const QUOTA_ERRORS = {
   AUTH: '额度接口鉴权失败', RATE_LIMIT: '额度查询失败 · 请求限流',
@@ -58,7 +59,8 @@ function quotaContext(id, p, keyIndex = 0) {
   const official = id === 'tavily' ? base === DEF.tavilyUrl
     : id === 'exa' ? base === DEF.exaUrl
       : id === 'firecrawl' ? base === DEF.fcUrl || base === DEF.fcUrl + '/v2'
-        : base === DEF.tfSearch;
+        : id === 'keenable' ? base === DEF.keenableUrl || base === DEF.keenableUrl + '/v1'
+          : base === DEF.tfSearch;
   const savedKey = (id === 'tavily' ? D.base.keys[index] : D.base.key) || '';
   const draftSame = key === savedKey.trim() && base === quotaBase(id, D.base);
   // Only this dialog retains the current form identity. Cache keys never contain

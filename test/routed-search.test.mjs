@@ -534,6 +534,65 @@ test('内部回退采用结果携带的实际供应商，不读取配置顺序�
   }
 });
 
+test('关闭 Grok 时，Keenable 作为直接来源参与路由并保留报告的费用', async () => {
+  const config = { keenable_api_url: 'https://keenable.test', keenable_api_key: 'keen_synthetic',
+    source_providers: ['keenable'], fallback_sources: 5, timeout_seconds: 60 };
+  const seen = [];
+  const sourceRouter = createSourceRouter({ getConfig: () => config, getPreferences: () => ({ value: {} }),
+    fetchImpl: async (url, init) => {
+      seen.push({ url, init });
+      return new Response(JSON.stringify({ results: [{ url: 'https://result.test/keenable', title: 'K', snippet: 'body',
+        published_at: '2026-10-30T00:00:00Z' }], usage: { sku: 'search.pro', amount: 1, credits: 1, paid: false } }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+    } });
+  const routed = createRoutedSearch({
+    grok: { search: async () => { throw new Error('Grok must stay unused when disabled.'); } },
+    sourceRouter, preferences: { snapshot: () => ({ value: { grokEnabled: false } }) },
+    releaseBarrier: createReleaseBarrier(), getConfig: () => config, now: () => 1_000,
+  });
+  try {
+    const result = await routed.search({ query: QUERY, maxResults: 2 });
+    assert.equal(result.search_provider, 'keenable');
+    assert.deepEqual(result.sources, [{ url: 'https://result.test/keenable', title: 'K', snippet: 'body',
+      publishedAt: '2026-10-30T00:00:00Z' }]);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, 'https://keenable.test/v1/search');
+    assert.deepEqual(routed.routeSnapshot(), { at: 1_000, origin: 'search', outcome: 'ok', served: 'keenable',
+      grokCode: 'DISABLED', fallbackUsed: true, failures: [] });
+    const row = routed.searchLog.snapshot(randomUUID()).records[0];
+    assert.equal(row.served, 'keenable');
+    assert.deepEqual(row.calls.map(call => [call.provider, call.result, call.charge.unit, call.charge.amount]),
+      [['keenable', 'ok', 'credits', 1]]);
+    assert.ok(!JSON.stringify(row).includes('keen_synthetic'));
+  } finally { await routed.dispose(); }
+});
+
+test('Keenable 额度耗尽时，路由与搜索日志保留 HTTP_402 而不误报为成功', async () => {
+  const config = { keenable_api_url: 'https://keenable.test', keenable_api_key: 'keen_synthetic',
+    source_providers: ['keenable'], fallback_sources: 5, timeout_seconds: 60 };
+  const sourceRouter = createSourceRouter({ getConfig: () => config, getPreferences: () => ({ value: {} }),
+    fetchImpl: async () => new Response(JSON.stringify({ error: 'Payment required', code: 'insufficient_credits' }),
+      { status: 402, headers: { 'content-type': 'application/json' } }) });
+  const routed = createRoutedSearch({
+    grok: { search: async () => { throw new Error('Grok must stay unused when disabled.'); } },
+    sourceRouter, preferences: { snapshot: () => ({ value: { grokEnabled: false } }) },
+    releaseBarrier: createReleaseBarrier(), getConfig: () => config, now: () => 1_000,
+  });
+  try {
+    await assert.rejects(routed.search({ query: QUERY }), error => error.code === 'SOURCE_ALL_FAILED'
+      && error.details.failures[0].provider === 'keenable' && error.details.failures[0].code === 'HTTP_402');
+    const route = routed.routeSnapshot();
+    assert.equal(route.outcome, 'failed');
+    assert.equal(route.served, null);
+    assert.deepEqual(route.failures, [{ provider: 'keenable', code: 'HTTP_402' }]);
+    const row = routed.searchLog.snapshot(randomUUID()).records[0];
+    assert.equal(row.kind, 'failed');
+    assert.equal(row.calls[0].provider, 'keenable');
+    assert.equal(row.calls[0].result, 'failed');
+    assert.equal(row.calls[0].code, 'HTTP_402');
+  } finally { await routed.dispose(); }
+});
+
 test('正常主搜的补充结果和混合回退均保留来源，不把补充结果当作主搜失败', async () => {
   for (const fallbackUsed of [false, true]) {
     const { routed } = harness({ grok: async () => ({

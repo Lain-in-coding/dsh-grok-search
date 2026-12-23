@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isCancellation } from './errors.mjs';
 
-const providers = new Set(['grok', 'grok-sources', 'tavily', 'exa', 'tinyfish', 'firecrawl', 'github']);
+const providers = new Set(['grok', 'grok-sources', 'tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable', 'github']);
 const identity = (value, limit) => typeof value === 'string' && value.length > 0
   && value.length <= limit && !/[\s\u0000-\u001f]/.test(value);
 const unknown = () => ({ known: false, state: 'unknown', routes: [] });

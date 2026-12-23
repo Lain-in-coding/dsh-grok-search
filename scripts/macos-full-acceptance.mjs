@@ -64,7 +64,7 @@ export const PUBLIC_MACOS_SUPPORT_FILES = Object.freeze([
   'src/assets/logos/sidebar-r20-light.png', 'src/assets/logos/sidebar-r20-dark.png',
   'src/assets/logos/tavily-mark-black.svg', 'src/assets/logos/tavily-mark-offwhite.svg',
   'src/assets/logos/exa-logomark-blue.svg', 'src/assets/logos/exa-logomark-white.svg',
-  'src/assets/logos/tinyfish-icon.svg', 'src/assets/logos/firecrawl-logo.svg',
+  'src/assets/logos/tinyfish-icon.svg', 'src/assets/logos/firecrawl-logo.svg', 'src/assets/logos/keenable.png',
   'src/assets/logos/github-invertocat-black.svg', 'src/assets/logos/github-invertocat-white.svg',
 ]);
 

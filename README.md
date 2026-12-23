@@ -33,7 +33,7 @@
 - **Rust 原生内核，让搜索极致轻快**：Grok 主搜索由 Rust 编写的原生程序执行，连续查询复用受管 MCP 会话，空闲后自动退出；无需手动部署后端，也不会每次搜索都累积一个后台进程。
 - **自动接管官方搜索，告别 401 报错**：无需绑定或充值官方账号，接管 DSH 原生链路，消除未配 Key 引发的 `401` 报错。
 - **不消耗官方搜索次数，也不烧模型 Token**：绕开官方内置搜索模型，搭配任意第三方搜索模型独立联网，不再为搜索向官方付费。
-- **五源协同，搜索有据可查**：Grok 主搜索搭配 Tavily、Exa、TinyFish、Firecrawl，自由排序并保留上游返回的摘要与引用来源（支持 Tavily 多 Key 轮换）。故障顺次兜底、**全挂直接报错**，绝不偷切官方付费搜索。
+- **六源协同，搜索有据可查**：Grok 主搜索搭配 Tavily、Exa、TinyFish、Firecrawl、Keenable，自由排序并保留上游返回的摘要与引用来源（支持 Tavily 多 Key 轮换）。故障顺次兜底、**全挂直接报错**，绝不偷切官方付费搜索。
 - **全程界面配置，零文件折腾**：免改 `config.toml` 或手动部署 MCP；页面填 Key、拖拽排序即生效，自动复用兼容后端或校验下载。
 - **启用即接管，停用即秒回落**：不影响普通聊天与网页抓取设置；关闭或卸载即恢复原官方搜索，已填 Key 与共享配置跨升级保留。
 - **全链路透明，告别搜索黑盒**：自带全来源逐 Key 连通性测试、最近记录、零消耗回放与实时额度，来源、耗时与实报消耗一目了然。
@@ -54,7 +54,7 @@
 | --- | --- |
 | `grok-search-rs` | Rust 编写、编译为本机原生程序的 MCP 搜索后端，承载 Grok 主搜索；界面名称为「Grok Search Rs」，`0.1.26` 是程序版本 |
 | Grok 主搜索 | 使用 xAI Grok 模型的搜索服务；模型版本不是后端程序版本 |
-| 补充来源 | Tavily、Exa、TinyFish、Firecrawl；关闭 Grok 后也能单独使用 |
+| 补充来源 | Tavily、Exa、TinyFish、Firecrawl、Keenable；关闭 Grok 后也能单独使用 |
 | 回退 | 当前来源失败或返回空结果时，在剩余请求预算内尝试下一个来源 |
 
 </details>
@@ -83,7 +83,7 @@ DeepSeek Harness 与「Grok Search Rs」横向相连，搜索来源在右侧纵�
 
 ## 快速开始
 
-装之前只需确认三件事：**DSH 最低 `0.2.1-rc.2`**（正式版、RC、alpha、beta 或后续新版都能直接试，详情见[支持范围](#支持范围)）、**手头有任意一家搜索服务的 API Key**（不强求 Grok，四家补充源任选其一就能跑）、**本机正常联网**（第一次安装会拉依赖和准备搜索程序）。
+装之前只需确认三件事：**DSH 最低 `0.2.1-rc.2`**（正式版、RC、alpha、beta 或后续新版都能直接试，详情见[支持范围](#支持范围)）、**手头有任意一家搜索服务的 API Key**（不强求 Grok，五家补充源任选其一就能跑）、**本机正常联网**（第一次安装会拉依赖和准备搜索程序）。
 
 本说明对应 **0.4.5**，实际发布状态以 [npm 版本列表](https://www.npmjs.com/package/dsh-grok-search?activeTab=versions) 和 [GitHub Release](https://github.com/Lain-in-coding/dsh-grok-search/releases/tag/v0.4.5) 为准。确认目标版本可下载后，两种安装方式任选其一；已安装的用户可直接看[更新已有版本](#更新已有版本)。
 
@@ -159,7 +159,7 @@ Windows 可在该文件夹按 `Alt+D`、`Ctrl+C` 复制地址。目录前的 `fi
 
    | 使用方式 | 操作 |
    | --- | --- |
-   | 只用补充来源 | 关闭 Grok，点击 Tavily、Exa、TinyFish 或 Firecrawl，填写对应 API Key |
+   | 只用补充来源 | 关闭 Grok，点击 Tavily、Exa、TinyFish、Firecrawl 或 Keenable，填写对应 API Key |
    | 使用 Grok 主搜索 | 点击 Grok，填写 API Key；官方接口可保留默认地址，兼容网关按服务商要求选择协议并填写 Base URL 和模型 |
 
 3. 点击 **「测试连接 → 开始测试」**，检查已开启来源的连通性。
@@ -195,10 +195,13 @@ dsh plugin --profile web add dsh-grok-search@0.4.5
 | Tavily | 补充搜索 | Base URL、多个 API Key |
 | Exa、Firecrawl | 补充搜索 | Base URL、API Key |
 | TinyFish | 补充搜索 | 搜索与抓取 Base URL、API Key |
+| Keenable | 补充搜索 | Base URL、API Key；每月 100,000 次免费请求（官方额度，超出后按量计费） |
 | GitHub | 官方 API 读取指定 Issue、PR、Release | 默认关闭；公开链接可匿名读取，私有链接需要有权限的 Token；不参与搜索排序 |
 | Grok Search Rs 中间节点 | `grok-search-rs` 程序与通用设置 | 补充来源数、回退来源数、超时、缓存、回复字符上限 |
 
 拖动补充来源调整顺序，也支持聚焦后按 `Alt+↑/↓`。**「补充来源数」「回退来源数」指结果条数，不是供应商数量**；设为 4 不表示调用四家。
+
+Keenable 由插件直接调用，不属于 `grok-search-rs 0.1.26` 的原生来源。Grok 开启时，只有排在 Keenable 前面的原生来源会交给内核做预取和内部回退；排在 Keenable 后面的原生来源由插件在 Keenable 之后继续回退。
 
 
 <p align="center">
@@ -215,7 +218,7 @@ dsh plugin --profile web add dsh-grok-search@0.4.5
 | 来源失败或返回空结果 | 在剩余请求预算内继续尝试，拿到第一份有效结果即停止 |
 | 所有来源失败、没有可用来源或预算耗尽 | 明确报错，不自动回到 DeepSeek 官方搜索 |
 
-例如 `Tavily → Exa → TinyFish → Firecrawl`：Tavily 报错、Exa 返回结果，本次搜索便由 Exa 完成。Tavily 有多个 Key 时，遇认证、限流等特定错误还会尝试下一把 Key。回退由故障触发，不主动探测余额，也不会永久跳过某个来源。
+例如 `Tavily → Exa → Keenable → TinyFish → Firecrawl`：Tavily 报错、Exa 返回结果，本次搜索便由 Exa 完成。Tavily 有多个 Key 时，遇认证、限流等特定错误还会尝试下一把 Key。回退由故障触发，不主动探测余额，也不会永久跳过某个来源。
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/Lain-in-coding/dsh-grok-search/main/docs/images/demo-020-fallback.mp4"><img src="https://raw.githubusercontent.com/Lain-in-coding/dsh-grok-search/main/docs/images/demo-020-fallback.png" alt="0.2.0 回退演示：Grok 认证失败后短暂红边和轻颤，路由转向 Tavily，最终显示已静默回退" width="960"></a>
@@ -311,6 +314,7 @@ DSH 的原始参数与结果检查。卡片动效不发起搜索、不消耗额�
 | Tavily | 套餐已用／剩余；当前 Key 限制更低时，在总额度旁提示 |
 | Firecrawl | 团队余额 |
 | TinyFish | 钱包余额 |
+| Keenable | 可用余额（美元；包含本月未用完的免费额度与预付费余额） |
 | Exa | 尚未接入普通 Key 余额接口，可从标题旁「服务控制台」查看 |
 
 自定义 Base URL 同样尝试查询；失败时显示原因和已获得的 HTTP 状态，可点击重试，刷新失败时保留并标明上次结果。当前表单的 Base URL 和 Key 无需先保存即可查询，查询不写配置，取消不会保存草稿。「服务控制台」始终打开对应供应商的官方控制台，自定义服务的余额以该服务提供方为准。

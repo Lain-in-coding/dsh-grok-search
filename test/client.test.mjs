@@ -786,7 +786,7 @@ test('client embeds the exact host source-chain rules', () => {
   const fields = { source_providers: { value: ['exa', 'tavily'], readOnly: false }, exa_enabled: { value: false, readOnly: false } };
   const host = createSourceChain();
   assert.equal(JSON.stringify(client.__test.sourceChain.view(fields)), JSON.stringify(host.view(fields)));
-  const change = { kind: 'order', order: ['tavily', 'exa', 'firecrawl', 'tinyfish'] };
+  const change = { kind: 'order', order: ['keenable', 'tavily', 'exa', 'firecrawl', 'tinyfish'] };
   assert.equal(JSON.stringify(client.__test.sourceChain.plan(fields, change)), JSON.stringify(host.plan(fields, change)));
 });
 

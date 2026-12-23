@@ -1333,7 +1333,8 @@ test('provider diagnosis routes sources and forwards JSON-safe error details', a
   } });
   assert.equal((await gateway.diagnoseProvider({ provider: 'github' })).status, 'disabled');
   assert.equal((await gateway.diagnoseProvider({ provider: 'tinyfish' })).status, 'ok');
-  assert.deepEqual(seen, ['tinyfish']);
+  assert.equal((await gateway.diagnoseProvider({ provider: 'keenable' })).status, 'ok');
+  assert.deepEqual(seen, ['tinyfish', 'keenable']);
   await assert.rejects(() => gateway.diagnoseProvider({ provider: '../etc' }), error => error.code === 'SOURCE_UNKNOWN');
 
   const failing = diagnosticGateway({ core: { testSearch: async () => {

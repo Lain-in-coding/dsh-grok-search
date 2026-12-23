@@ -6,12 +6,16 @@
  * list keeps only the named sources, in that order; an empty list means the
  * canonical order. A source is used only when it is listed and enabled.
  *
+ * Keenable is managed by the plugin's direct fallback router; grok-search-rs
+ * v0.1.26 does not know it. The order shared here is the plugin's full chain;
+ * the Rust-facing environment filters Keenable out in search-config.mjs.
+ *
  * Self-contained (no outer bindings) so the settings client embeds this exact
  * function via `toString()` instead of keeping a second copy of the rules.
  * Errors carry a stable `code`; callers wrap or display them.
  */
 export function createSourceChain() {
-  const SOURCES = ['tavily', 'exa', 'tinyfish', 'firecrawl'];
+  const SOURCES = ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'];
   const failWith = (code, message) => { const error = new Error(message); error.code = code; throw error; };
   const envLocked = () => failWith('CONFIG_ENV_OVERRIDE', '这些配置由启动环境提供，不能在插件中覆盖，请先修改环境变量。');
   const item = (fields, key) => {

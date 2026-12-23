@@ -1,7 +1,7 @@
 /** The approved compact card; host blocks own text/results, the RPC owns attribution only. */
 export function createToolRouteView({ React, jsx, remote, Original, logos = {}, theme = null }) {
   const names = { grok: 'Grok', 'grok-sources': '来源未报告', tavily: 'Tavily', exa: 'Exa',
-    tinyfish: 'TinyFish', firecrawl: 'Firecrawl', github: 'GitHub API' };
+    tinyfish: 'TinyFish', firecrawl: 'Firecrawl', keenable: 'Keenable', github: 'GitHub API' };
   const describe = (result, phase, isError) => {
     if (!result?.known || !Array.isArray(result.routes) || result.routes.length === 0) {
       return { known: false, tone: 'unknown',

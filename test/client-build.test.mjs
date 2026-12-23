@@ -106,7 +106,7 @@ test('virtual input data preserves approved HTML, CSS and all theme assets exact
   assert.equal(data.ROUTE_LAYER, text('route-layer.html'));
   assert.deepEqual(Object.keys(data.LOGOS).sort(), [
     'deepseek', 'exa', 'exaDark', 'firecrawl', 'github', 'githubDark', 'grok', 'harness', 'harnessChat',
-    'harnessChatDark', 'sidebarDark', 'sidebarLight', 'tavily', 'tavilyDark', 'tinyfish',
+    'harnessChatDark', 'keenable', 'sidebarDark', 'sidebarLight', 'tavily', 'tavilyDark', 'tinyfish',
   ]);
   for (const [key, file] of [
     ['harness', 'deepseek-harness-settings.png'],

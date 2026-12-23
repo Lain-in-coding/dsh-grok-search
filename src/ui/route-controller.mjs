@@ -118,6 +118,7 @@ const LOGO = {
   exa: { light: logos.exa, dark: logos.exaDark, fit: 'contain', k: '54%' },
   tinyfish: { light: logos.tinyfish, fit: 'contain', k: '74%', plateDark: true },
   firecrawl: { light: logos.firecrawl, fit: 'contain', k: '54%' },
+  keenable: { light: logos.keenable, fit: 'contain', k: '76%', plateDark: true },
   github: { light: logos.github, dark: logos.githubDark, fit: 'contain', k: '62%' }
 };
 const isDark = () => darkTheme;
@@ -149,15 +150,16 @@ const META = {
   exa: { name: 'Exa', group: 'supp', link: 'https://exa.ai', linkText: '获取 Key', sub: '语义搜索' },
   tinyfish: { name: 'TinyFish', group: 'supp', link: 'https://tinyfish.ai', linkText: '获取 Key', sub: '免费搜索 / 抓取' },
   firecrawl: { name: 'Firecrawl', group: 'supp', link: 'https://firecrawl.dev', linkText: '获取 Key', sub: '网页抓取' },
+  keenable: { name: 'Keenable', group: 'supp', link: 'https://app.keenable.ai/console/api-keys', linkText: '获取 Key', sub: '网页搜索 · 每月 10 万次免费' },
   github: { name: 'GitHub', group: 'extract', link: 'https://github.com/settings/tokens', linkText: '创建 Token', sub: '专用抽取 · Issue / PR / Release' }
 };
-const SUPP = ['tavily', 'exa', 'tinyfish', 'firecrawl'];
+const SUPP = ['tavily', 'exa', 'tinyfish', 'firecrawl', 'keenable'];
 const TAVILY_ROTATE = new Set(['401', '403', '429', '432', '433']);
 const DEF = {
   grokUrl: 'https://api.x.ai', grokModel: 'grok-4-1-fast-reasoning',
   tavilyUrl: 'https://api.tavily.com', exaUrl: 'https://api.exa.ai',
   tfSearch: 'https://api.search.tinyfish.ai', tfFetch: 'https://api.fetch.tinyfish.ai',
-  fcUrl: 'https://api.firecrawl.dev', ghApi: 'https://api.github.com'
+  fcUrl: 'https://api.firecrawl.dev', keenableUrl: 'https://api.keenable.ai', ghApi: 'https://api.github.com'
 };
 
 function blankProv() {
@@ -167,6 +169,7 @@ function blankProv() {
     exa: { url: '', key: '', enabled: true },
     tinyfish: { searchUrl: '', fetchUrl: '', key: '', enabled: true },
     firecrawl: { url: '', key: '', enabled: true },
+    keenable: { url: '', key: '', enabled: true },
     github: { token: '', enabled: false }
   };
 }
@@ -177,6 +180,7 @@ const CARD_FIELDS = {
   exa: { url: 'exa_api_url', key: 'exa_api_key' },
   tinyfish: { searchUrl: 'tinyfish_search_api_url', fetchUrl: 'tinyfish_fetch_api_url', key: 'tinyfish_api_key' },
   firecrawl: { url: 'firecrawl_api_url', key: 'firecrawl_api_key' },
+  keenable: { url: 'keenable_api_url', key: 'keenable_api_key' },
   github: { token: 'github_token' }
 };
 const HUB_FIELDS = { extra: 'default_extra_sources', fallback: 'fallback_sources', timeout: 'timeout_seconds',
@@ -2217,7 +2221,7 @@ const subText = (id) => (META[id].group === 'supp' ? `${META[id].sub} · 补充�
 const KEEP_URL = '留空使用官方地址。';
 const GROK_NOTE = note('关闭右上角开关后，搜索直接由补充来源返回；Grok 失效时也会静默回退到补充来源，全部不可用才报错，不会回退官方搜索。这个开关只对 DSH 生效，不写入 config.toml。');
 const credKey = (id, p = S.prov[id]) => (id === 'grok' ? (p.mode === 'compat' ? 'gwKey' : 'key') : id === 'github' ? 'token' : 'key');
-const CRED = { grok: ['mode', 'url', 'key', 'model', 'gwUrl', 'gwKey', 'gwModel', 'web', 'x'], tavily: ['url', 'keys'], exa: ['url', 'key'], tinyfish: ['searchUrl', 'fetchUrl', 'key'], firecrawl: ['url', 'key'], github: ['token'] };
+const CRED = { grok: ['mode', 'url', 'key', 'model', 'gwUrl', 'gwKey', 'gwModel', 'web', 'x'], tavily: ['url', 'keys'], exa: ['url', 'key'], tinyfish: ['searchUrl', 'fetchUrl', 'key'], firecrawl: ['url', 'key'], keenable: ['url', 'key'], github: ['token'] };
 /* Only explicit authentication failures belong beside a credential.
    Other failures describe the search attempt, not the Key's format or validity. */
 const credentialFailure = code => String(code || '').split('/').every(value =>
@@ -2281,6 +2285,10 @@ const FIELDS = {
   firecrawl(p) {
     return field({ label: 'Base URL', k: 'url', ctl: txt('url', p.url, DEF.fcUrl, { im: 'url' }), help: '默认走 /v2；显式写 /v1 会保留。' + KEEP_URL })
       + field({ label: 'API Key', k: 'key', ctl: keyIn('key', p.key, 'fc-...'), help: '带域名或时间过滤的搜索会跳过 Firecrawl。' });
+  },
+  keenable(p) {
+    return field({ label: 'Base URL', k: 'url', ctl: txt('url', p.url, DEF.keenableUrl, { im: 'url' }), help: '可填根地址或 /v1；' + KEEP_URL })
+      + field({ label: 'API Key', k: 'key', ctl: keyIn('key', p.key, 'keen_...'), help: '通过 X-API-Key 鉴权。每月 100,000 次免费请求，超出后按量计费。' });
   },
   github(p) {
     return field({ label: 'API 地址', k: 'ghApi', ctl: txt('ghApi', DEF.ghApi, '', { ro: true }), help: '固定为 GitHub 官方接口，不可修改。' })
@@ -2355,6 +2363,9 @@ function vCard(id, p) {
   } else if (id === 'firecrawl') {
     url('url', p.url);
     key('key', p.key, need ? '启用 Firecrawl 需要 API Key' : '', ['fc-'], 'Firecrawl 的 Key 通常以 fc- 开头');
+  } else if (id === 'keenable') {
+    url('url', p.url);
+    key('key', p.key, need ? '启用 Keenable 需要 API Key' : '', ['keen_'], 'Keenable 的 Key 通常以 keen_ 开头');
   } else if (id === 'github') {
     key('token', p.token, '', ['ghp_', 'github_pat_', 'gho_', 'ghu_', 'ghs_'], 'GitHub Token 通常以 ghp_ 或 github_pat_ 开头');
   }
